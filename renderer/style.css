@@ -1,0 +1,761 @@
+:root {
+    --bg: #f5f6f8;
+    --fg: #1d2330;
+    --card: #fff;
+    --line: #7b8499;
+    --accent: #2563eb;
+    --err: #d92d20;
+    --ok: #067647;
+    --mute: #667085;
+    color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #12151c;
+        --fg: #e6e9f0;
+        --card: #1c212c;
+        --line: #6b7488;
+        --accent: #6ea0ff;
+        --err: #ff6b5e;
+        --ok: #4cd08a;
+        --mute: #9aa3b5;
+    }
+}
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font:
+        14px system-ui,
+        sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+}
+header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+}
+h1 {
+    font-size: 16px;
+    margin: 0 8px 0 0;
+}
+h2 {
+    font-size: 13px;
+    margin: 14px 0 6px;
+    color: var(--mute);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.sep {
+    flex: 0 0 12px;
+}
+button,
+select,
+input {
+    font: inherit;
+    color: inherit;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 10px;
+}
+button {
+    cursor: pointer;
+}
+button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+button.on {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+}
+.chk {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--mute);
+}
+.chk input {
+    padding: 0;
+}
+#status {
+    margin-left: auto;
+    color: var(--mute);
+}
+main {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+}
+#center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+#canvasWrap {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background-image: radial-gradient(var(--line) 1px, transparent 1px);
+    background-size: 20px 20px;
+    background-position: -10px -10px;
+    background-blend-mode: normal;
+}
+#canvas {
+    display: block;
+}
+#side {
+    width: 340px;
+    border-left: 1px solid var(--line);
+    padding: 4px 14px 14px;
+    overflow: auto;
+}
+#summary {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 3px 10px;
+    margin: 0;
+}
+#summary dt {
+    color: var(--mute);
+}
+#summary dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+#errors {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+#errors li {
+    color: var(--err);
+    margin-bottom: 6px;
+}
+#errors li.none {
+    color: var(--ok);
+}
+@media (max-width: 760px) {
+    main {
+        flex-direction: column;
+    }
+    #side {
+        width: auto;
+        border-left: 0;
+        border-top: 1px solid var(--line);
+        max-height: 30vh;
+    }
+}
+
+/* diagram: one shape and colour per kind of node */
+.node {
+    --kind: #3b82f6;
+}
+.node.source {
+    --kind: #16a34a;
+}
+.node.mux {
+    --kind: #8b5cf6;
+}
+.node.divider {
+    --kind: #ea580c;
+}
+.node.multiplier {
+    --kind: #0891b2;
+}
+.node.gate {
+    --kind: #64748b;
+}
+.node .box {
+    fill: var(--card);
+    stroke: var(--kind);
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+}
+.node .sym {
+    fill: var(--kind);
+}
+.node .op {
+    fill: #fff;
+    font-size: 22px;
+    font-weight: 700;
+    text-anchor: middle;
+}
+.node .glyph {
+    fill: none;
+    stroke: var(--kind);
+    stroke-width: 2;
+}
+.node.source .glyph {
+    stroke: #fff;
+}
+.node .factor {
+    font-size: 20px;
+    font-weight: 700;
+}
+.node text {
+    fill: var(--fg);
+}
+.node .lbl {
+    font-size: 12px;
+    font-weight: 600;
+}
+.node .hz {
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+.node .op {
+    fill: #fff;
+}
+.node .lim {
+    font-size: 10px;
+    fill: var(--mute);
+    text-anchor: end;
+    font-variant-numeric: tabular-nums;
+}
+.node.err .box {
+    stroke: var(--err);
+    stroke-width: 2.8;
+}
+.node.err .hz,
+.node.err .lim {
+    fill: var(--err);
+}
+.node.sel .box {
+    stroke-width: 3.5;
+    filter: drop-shadow(0 0 5px var(--kind));
+}
+.node.hl .box,
+.node.trace .box {
+    stroke: var(--accent);
+    stroke-width: 4;
+}
+.node foreignObject select,
+.node foreignObject input {
+    width: 100%;
+    height: 28px;
+    padding: 0 6px;
+    font-size: 16px;
+    font-weight: 700;
+}
+.node .pin {
+    fill: var(--card);
+    stroke: var(--line);
+    stroke-width: 1.5;
+}
+
+/* mux inputs */
+.mrow {
+    cursor: pointer;
+}
+.mrow rect {
+    fill: transparent;
+}
+.mrow:hover rect {
+    fill: var(--bg);
+}
+.mrow circle {
+    fill: var(--card);
+    stroke: var(--line);
+    stroke-width: 1.5;
+}
+.mrow text {
+    font-size: 12px;
+    fill: var(--mute);
+}
+.mrow.on rect {
+    fill: color-mix(in srgb, var(--kind) 18%, transparent);
+}
+.mrow.on circle {
+    fill: var(--kind);
+    stroke: var(--kind);
+}
+.mrow.on text {
+    fill: var(--fg);
+    font-weight: 700;
+}
+
+/* clock gate switch */
+.switch {
+    cursor: pointer;
+}
+.switch rect {
+    fill: transparent;
+    stroke: var(--line);
+}
+.switch circle {
+    fill: var(--card);
+    stroke: var(--fg);
+    stroke-width: 1.5;
+}
+.switch line {
+    stroke: var(--fg);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+}
+.switch .on,
+.switch.on rect {
+    fill: color-mix(in srgb, var(--ok) 16%, transparent);
+    stroke: var(--ok);
+}
+.switch.on line {
+    stroke: var(--ok);
+}
+.switch text {
+    font-size: 12px;
+    font-weight: 700;
+    text-anchor: end;
+    fill: var(--mute);
+}
+.switch.on text {
+    fill: var(--ok);
+}
+
+/* wires and port tags */
+.edge {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 1.6;
+}
+.edge.active {
+    stroke: var(--accent);
+    stroke-width: 2.4;
+}
+.edge.dead {
+    stroke-dasharray: 3 4;
+    opacity: 0.5;
+}
+/* where wires of one clock branch */
+.junction {
+    fill: var(--line);
+}
+.junction.active {
+    fill: var(--accent);
+}
+.port {
+    cursor: pointer;
+}
+.port .flag,
+.out-port .flag {
+    fill: var(--card);
+    stroke: var(--accent);
+    stroke-width: 1.4;
+}
+.node .port text {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.port.dead .flag {
+    stroke: var(--line);
+    stroke-dasharray: 3 2;
+}
+.port.dead text {
+    opacity: 0.55;
+}
+.port.err .flag {
+    stroke: var(--err);
+}
+.node .port.err text {
+    fill: var(--err);
+}
+.port:hover .flag,
+.port.trace .flag {
+    fill: var(--accent);
+    stroke: var(--accent);
+}
+.node .port:hover text,
+.node .port.trace text {
+    fill: #fff;
+}
+.node .out-port text {
+    font-size: 11px;
+    font-weight: 700;
+    text-anchor: middle;
+    fill: var(--accent);
+}
+
+/* PLL frame */
+.group rect {
+    fill: color-mix(in srgb, #0891b2 7%, transparent);
+    stroke: #0891b2;
+    stroke-dasharray: 6 4;
+}
+.group text {
+    fill: var(--mute);
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.editing .node {
+    cursor: grab;
+}
+.editing .node.drag {
+    cursor: grabbing;
+}
+.editing .node .box {
+    stroke-dasharray: 4 3;
+    stroke: var(--accent);
+}
+.editing .node .mrow,
+.editing .node .switch,
+.editing .node foreignObject,
+.editing .node .port {
+    pointer-events: none;
+}
+
+/* pan (Space + drag / middle button) */
+.hint {
+    color: var(--mute);
+    font-size: 12px;
+}
+#canvasWrap.pan,
+#canvasWrap.pan * {
+    cursor: grab !important;
+}
+#canvasWrap.panning,
+#canvasWrap.panning * {
+    cursor: grabbing !important;
+    user-select: none;
+}
+
+/* sheet tabs */
+#tabs {
+    display: flex;
+    gap: 2px;
+    padding: 4px 8px 0;
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+    overflow-x: auto;
+}
+#tabs button {
+    border-radius: 6px 6px 0 0;
+    border-bottom: 0;
+    padding: 5px 14px;
+    background: transparent;
+    color: var(--mute);
+    white-space: nowrap;
+}
+#tabs button.active {
+    background: var(--card);
+    color: var(--fg);
+    font-weight: 600;
+    border-color: var(--accent);
+}
+#tabs button.err::after {
+    content: ' \25CF';
+    color: var(--err);
+}
+
+#errors li.click {
+    cursor: pointer;
+    text-decoration: underline dotted;
+}
+
+/* detail panel */
+#detail {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 10px;
+    margin-bottom: 4px;
+}
+#detail h2 {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+#detail h2 button {
+    padding: 0 8px;
+    font-size: 12px;
+}
+.kv {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 3px 10px;
+    margin: 0 0 8px;
+}
+.kv dt {
+    color: var(--mute);
+}
+.kv dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.kv dd.bad {
+    color: var(--err);
+}
+.reg {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px;
+    margin: 8px 0;
+    background: var(--card);
+}
+.reg .rh {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 12px;
+}
+.reg .ra {
+    color: var(--mute);
+    font-weight: 400;
+    font-family: ui-monospace, monospace;
+}
+.reg .rv {
+    display: flex;
+    gap: 6px;
+    margin: 6px 0;
+    align-items: center;
+}
+.reg .rv input {
+    flex: 1;
+    font-family: ui-monospace, monospace;
+    min-width: 0;
+}
+.reg table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+.reg td {
+    padding: 2px 3px;
+    vertical-align: middle;
+}
+.reg td.fn {
+    white-space: nowrap;
+}
+.reg td.fn small {
+    color: var(--mute);
+}
+.reg td.fv {
+    width: 100%;
+}
+.reg td.fv select,
+.reg td.fv input {
+    width: 100%;
+    padding: 1px 4px;
+    font-size: 12px;
+}
+.reg td.fr {
+    color: var(--mute);
+    font-family: ui-monospace, monospace;
+    white-space: nowrap;
+    text-align: right;
+}
+.reg tr.mine td.fn {
+    font-weight: 700;
+    color: var(--accent);
+}
+.reg tr.bad td.fr {
+    color: var(--err);
+}
+.reg .note {
+    color: var(--mute);
+    font-size: 11px;
+    margin: 4px 0 0;
+}
+
+/* project bar + modal */
+#projName {
+    font-weight: 600;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#projName.dirty::after {
+    content: ' \25CF';
+    color: var(--accent);
+}
+#modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+}
+#modal[hidden] {
+    display: none;
+}
+.mbox {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+    width: min(480px, 92vw);
+    max-height: 80vh;
+    overflow: auto;
+}
+.mbox h3 {
+    margin: 0 0 10px;
+    font-size: 15px;
+}
+.mbox .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+}
+.mbox .row:first-of-type {
+    border-top: 0;
+}
+.mbox .row .nm {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+.mbox .row small {
+    color: var(--mute);
+    display: block;
+    font-weight: 400;
+}
+.mbox .acts {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+.mbox input[type='text'] {
+    width: 100%;
+}
+.mbox .msg {
+    color: var(--mute);
+    margin: 6px 0 0;
+    min-height: 1.3em;
+}
+.mbox .msg.bad {
+    color: var(--err);
+}
+.mbox button.danger {
+    color: var(--err);
+    border-color: var(--err);
+}
+
+/* solver dialog */
+.mbox.wide {
+    width: min(640px, 94vw);
+}
+.trow {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin: 4px 0;
+}
+.trow select {
+    flex: 1;
+    min-width: 0;
+}
+.trow input {
+    width: 120px;
+    text-align: right;
+}
+.trow .unit {
+    color: var(--mute);
+}
+.mbox details {
+    margin: 8px 0;
+}
+.mbox summary {
+    cursor: pointer;
+    color: var(--mute);
+}
+.pins {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 2px 10px;
+    margin-top: 6px;
+}
+.pins label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.pins input {
+    padding: 0;
+}
+.res {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin: 8px 0;
+}
+.res .rt {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+}
+.res .ok {
+    color: var(--ok);
+}
+.res .near {
+    color: var(--accent);
+}
+.res .rl {
+    color: var(--mute);
+    font-size: 12px;
+    margin-top: 3px;
+    overflow-wrap: anywhere;
+}
+.res .rl b {
+    color: var(--fg);
+    font-weight: 600;
+}
+
+/* engine line, set-rate row */
+#detail > .chk {
+    margin-bottom: 8px;
+}
+#engine {
+    margin: 8px 0 2px;
+}
+#engine.warn {
+    color: var(--err);
+}
+#notes {
+    margin: 0;
+    padding-left: 16px;
+    color: var(--mute);
+    font-size: 12px;
+}
+.raterow {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 6px;
+    margin: 0 0 8px;
+}
+.raterow input {
+    min-width: 0;
+}
+.ratemsg {
+    grid-column: 1 / -1;
+    font-size: 12px;
+    color: var(--mute);
+}
+.ratemsg.bad {
+    color: var(--err);
+}

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'self'; style-src 'self' 'unsafe-inline'"
+        />
+        <title>Clock Configuration</title>
+        <link rel="stylesheet" href="style.css" />
+    </head>
+    <body>
+        <header>
+            <h1 id="title">Clock Configuration</h1>
+            <select id="chipSel" title="Chip"></select>
+            <span class="sep"></span>
+            <span id="projName" title="Current project"></span>
+            <button id="solveBtn" title="Find settings for target frequencies">Solve</button>
+            <button id="newBtn" title="Start from the default settings">New</button>
+            <button id="openBtn" title="Open a saved project">Open</button>
+            <button id="saveProjBtn" title="Save settings (Ctrl+S)">Save</button>
+            <button id="saveAsBtn" title="Save settings under a new name">Save as</button>
+            <span class="sep"></span>
+            <button id="editBtn" title="노드를 드래그해서 배치 편집">Edit layout</button>
+            <button id="saveBtn" disabled title="Save node positions">Save layout</button>
+            <button id="undoBtn" disabled>Undo</button>
+            <button id="resetBtn">Reset layout</button>
+            <label class="chk"><input type="checkbox" id="snapChk" checked /> Snap 10px</label>
+            <span class="hint">Space + drag: pan</span>
+            <span id="status"></span>
+        </header>
+        <main>
+            <div id="center">
+                <div id="canvasWrap">
+                    <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+                </div>
+                <nav id="tabs" aria-label="Sheets"></nav>
+            </div>
+            <aside id="side">
+                <section id="detail" hidden></section>
+                <h2>Summary</h2>
+                <dl id="summary"></dl>
+                <p id="engine" class="note"></p>
+                <ul id="notes"></ul>
+                <h2>Errors</h2>
+                <ul id="errors"></ul>
+            </aside>
+        </main>
+        <div id="modal" hidden>
+            <div class="mbox" role="dialog" aria-modal="true">
+                <h3 id="mTitle"></h3>
+                <div id="mBody"></div>
+            </div>
+        </div>
+        <script type="module" src="../dist/web/renderer/main.js"></script>
+    </body>
+</html>
