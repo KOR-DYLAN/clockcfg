@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+native/build/
+package.json
+package-lock.json
+layouts/
+projects/
+*.md

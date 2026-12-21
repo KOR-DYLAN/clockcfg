@@ -1,0 +1,11 @@
+// Main process, preload, worker, backend and tests (CommonJS, run by Node).
+{
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "module": "nodenext",
+        "lib": ["es2023", "dom"],
+        "types": ["node"],
+        "outDir": "dist/node"
+    },
+    "include": ["src/shared", "src/lib", "src/main", "src/test"]
+}

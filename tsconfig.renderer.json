@@ -1,0 +1,12 @@
+// The page (ES modules, run by Chromium).
+{
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "module": "es2022",
+        "moduleResolution": "bundler",
+        "lib": ["es2023", "dom", "dom.iterable"],
+        "types": [],
+        "outDir": "dist/web"
+    },
+    "include": ["src/renderer", "src/shared"]
+}
