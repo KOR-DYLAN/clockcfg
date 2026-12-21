@@ -1,0 +1,94 @@
+# clockcfg
+
+STM32CubeMX의 **Clock Configuration** 화면과 같은 방식으로, MCU의 클럭 트리를 다이어그램으로 보여 주고 설정값을 바꿔 가며 각 노드의 주파수와 제약 위반을 확인하는 도구입니다.
+
+- **Electron** 데스크톱 앱. 화면(SVG 다이어그램)과 계산·검증·솔버 모두 TypeScript(`src/`)입니다.
+- **칩셋 드라이버**: 칩별 동작은 C ABI 공유 라이브러리로 분리할 수 있고, 작은 Node-API 애드온(`native/`)이 불러 씁니다.
+- **레이아웃 편집**: 노드를 드래그해서 배치를 바꾸고 저장할 수 있습니다.
+
+> 현재 지원 칩은 **STM32F407** 하나입니다. 칩 정의 안의 한도 값은 데이터시트와 대조하지 않았으니, 실제 설계에 쓰기 전에 확인하세요.
+
+## 기능
+
+- 클럭 소스 → PLL(M, N, P, Q) → SYSCLK → AHB/APB1/APB2 → 타이머 클럭 트리 표시
+- 종류별 노드 모양: 발진기, mux(입력 줄을 클릭해 선택), 분주(÷), 체배(×), 게이트 스위치, PLL 묶음 상자
+- **포트 표시**: 발진기처럼 여러 곳에서 쓰는 클럭은 선을 긋지 않고 이름표(`HSE 8 MHz`)로 가리킵니다. 노드마다 켜고 끌 수 있습니다
+- mux 선택, 분주/체배 값, 소스 주파수(HSE) 입력
+- 노드별 주파수 계산, 한도 초과·허용되지 않는 값 검출(빨간 테두리와 오류 목록), flash wait state 계산
+- **목표 주파수 역산(Solve)**: "SYSCLK 168 MHz, USB 48 MHz"처럼 목표를 주면 한도를 지키는 PLL/분주 설정을 찾아 줍니다. 정확한 해가 없으면 가장 가까운 해를, 여러 해가 있으면 바뀌는 설정이 가장 적은 순으로 보여 줍니다
+- **프로젝트 저장/불러오기**: 설정값을 이름을 붙여 저장하고 다시 열 수 있습니다(`projects/`). 값을 바꿀 때마다 마지막 상태가 자동 저장되어, 다시 실행해도 이어서 작업할 수 있습니다
+- 노드 위치 수동 편집(10px 스냅, Undo), 칩별 저장과 초기화
+- 노드를 클릭하면 **상세 패널**에 주파수, **min/max 클럭**, 연결된 **레지스터**가 나타나고, 비트필드나 레지스터 전체 값(hex)을 직접 편집하면 다이어그램에 반영됩니다. 각 노드 카드에도 허용 클럭 범위가 표시됩니다
+- **Space + 드래그**(또는 마우스 가운데 버튼)로 화면 이동 (draw.io와 같은 방식)
+- 큰 칩을 **시트(탭)** 로 나눠서 보기. 다른 시트에서 오는 연결은 클릭하면 해당 노드로 이동하는 참조로 표시되고, 오류가 있는 시트의 탭에는 빨간 점이 표시됩니다
+
+## 요구 사항
+
+| 항목 | 버전 |
+|---|---|
+| Node.js | 22 이상 (npm 포함) |
+| C 컴파일러 | C99 (GCC, Clang, MSVC 2019+) |
+| CMake | 3.16 이상 (칩셋 드라이버 빌드) |
+| Python 3, make | 애드온 빌드(node-gyp)에 필요. Windows는 Visual Studio C++ 빌드 도구 |
+
+## 빌드와 실행
+
+저장소 루트에서 실행합니다. 모든 플랫폼에서 같습니다.
+
+```
+npm install        # Electron, TypeScript 설치
+npm run build      # 애드온(native/), 칩셋 드라이버(build/drivers/), TypeScript(dist/)
+npm start          # TypeScript를 다시 컴파일하고 실행
+npm test           # 선택: 테스트 (build 이후)
+npm run lint       # 선택: 코드 스타일 검사
+```
+
+- Linux: `sudo apt install build-essential cmake python3` (Debian/Ubuntu)
+- WSL: WSLg가 있으면 그대로 창이 뜹니다.
+- macOS: `xcode-select --install`, `brew install cmake`
+- Windows: Visual Studio의 "C++를 사용한 데스크톱 개발" 워크로드와 CMake
+
+> **검증 상태**: Linux(WSL2)에서만 빌드와 실행을 확인했습니다. macOS와 Windows는 실행해 보지 않았습니다. 설치 파일(패키징)은 아직 만들지 않습니다.
+
+## 환경 변수
+
+| 변수 | 설명 |
+|---|---|
+| `CLOCKCFG_DATA` | `projects/`, `layouts/`를 둘 디렉터리 (기본: 소스에서 실행하면 저장소, 패키징하면 사용자 데이터 폴더) |
+| `CLOCKCFG_DRIVERS` | 칩셋 드라이버를 찾는 디렉터리 (기본: `build/drivers/`) |
+
+## 디렉터리 구조
+
+```
+.
+├── src/
+│   ├── main/      Electron main, preload, 백엔드 worker
+│   ├── lib/       평가기, 솔버, 칩 로더, 드라이버 호스트, 요청 처리
+│   ├── renderer/  화면 로직
+│   ├── shared/    양쪽이 쓰는 타입
+│   └── test/      node:test 테스트
+├── renderer/      index.html, style.css
+├── native/        드라이버 호출용 Node-API 애드온 (C)
+├── include/       칩셋 드라이버 인터페이스 (clkdrv.h)
+├── drivers/       칩셋 드라이버 구현 (C)
+├── chips/         칩(chipset)별 디렉터리. 시트별 YAML과 기본 배치 layout.xml
+├── layouts/       사용자가 저장한 노드 배치 (실행 중 생성, git 제외)
+├── projects/      저장한 설정 파일 (실행 중 생성. 자동 저장 `_autosave_*`만 git 제외)
+├── test/          테스트용 C 파일
+└── document/      구현 문서
+```
+
+## 문서
+
+구현 방식은 [document/](document/)에 정리되어 있습니다.
+
+- [architecture.md](document/architecture.md): 전체 구조, 데이터 흐름, 종료 감시
+- [clock-model.md](document/clock-model.md): 칩 정의 형식과 계산 규칙, 칩 추가 방법
+- [solver.md](document/solver.md): 목표 주파수 역산 솔버의 알고리즘과 한계
+- [driver-api.md](document/driver-api.md): 칩셋별 공유 라이브러리 드라이버 API (set/get-rate, determine-rate, gate, mux, div, pll)
+- [api.md](document/api.md): 화면과 백엔드 사이의 요청, 보안 설정
+- [frontend.md](document/frontend.md): 화면 구성과 레이아웃 편집
+
+## 코드 스타일
+
+들여쓰기 space 4칸, `if` / `for` 본문은 항상 중괄호, 한 줄에 문장 하나입니다. TypeScript·CSS·JSON·YAML은 Prettier(`npm run format`)와 ESLint(`npm run lint`), C는 `.clang-format`을 따릅니다.
