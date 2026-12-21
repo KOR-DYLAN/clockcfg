@@ -1,0 +1,410 @@
+/*
+ * The application's backend as a request handler: request(method, route, body) -> {status, body}.
+ * Electron calls it over IPC; the tests call it directly.
+ */
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import type {
+    Chip,
+    ChipResponse,
+    EvalResult,
+    Layout,
+    Project,
+    ProjectInfo,
+    RateResult,
+    Response,
+    SaveResult,
+    Solution,
+    State,
+} from '../shared/types';
+import { ChipNotFound, ChipStore, validName } from './chip-loader';
+import { decodeRegister, defaultState, evaluate, normalizeState } from './clock-model';
+import { DriverStore, driverRate, evaluateWithDriver, OpenResult } from './driver';
+import { parseLayout, serializeLayout } from './layout-xml';
+import { BadRequest, solve } from './solver';
+
+export interface BackendConfig {
+    chipsDir: string;
+    /** Holds projects/ and layouts/. */
+    dataDir: string;
+    driverDir: string;
+    addonPath?: string;
+}
+
+export type Request = (method: string, route: string, body?: unknown) => Response;
+
+class HttpError extends Error {
+    constructor(
+        readonly status: number,
+        message: string,
+    ) {
+        super(message);
+    }
+}
+
+function fail(status: number, message: string): never {
+    throw new HttpError(status, message);
+}
+
+/* Request bodies come from outside and are checked field by field. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Body = any;
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+    v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** '_' is reserved for autosave files. */
+const isProjectName = (name: string): boolean => validName(name) && name[0] !== '_';
+
+/** Write via a temporary file so an interrupted write never leaves a half-written file. */
+function writeAtomic(file: string, data: string): void {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file + '.tmp', data);
+    fs.renameSync(file + '.tmp', file);
+}
+
+interface ProjectFile {
+    format: 'clockcfg-project';
+    version: number;
+    chip: string;
+    project?: unknown;
+    state: unknown;
+}
+
+/** The content of a project file, or null if it is not one. */
+function readProject(file: string): ProjectFile | null {
+    try {
+        const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const valid =
+            isObject(doc) &&
+            doc.format === 'clockcfg-project' &&
+            typeof doc.chip === 'string' &&
+            doc.state !== undefined;
+        return valid ? (doc as unknown as ProjectFile) : null;
+    } catch {
+        return null;
+    }
+}
+
+export function createBackend(config: BackendConfig): Request {
+    const store = new ChipStore(config.chipsDir);
+    const drivers = new DriverStore(config.driverDir, config.addonPath);
+    const layoutDir = path.join(config.dataDir, 'layouts');
+    const projectDir = path.join(config.dataDir, 'projects');
+
+    const projectFile = (name: string): string => path.join(projectDir, name + '.json');
+    const autosaveFile = (chip: string): string => projectFile('_autosave_' + chip);
+
+    /** Where a user layout is kept; `.json` is the format of earlier versions. */
+    const layoutFiles = (chip: string) => ({
+        xml: path.join(layoutDir, chip + '.layout.xml'),
+        json: path.join(layoutDir, chip + '.layout.json'),
+    });
+
+    const getChip = (name: string): Chip => {
+        try {
+            return store.get(name);
+        } catch (e) {
+            const message = (e as Error).message;
+            if (e instanceof ChipNotFound) {
+                return fail(404, message);
+            }
+            return fail(500, 'invalid chip description: ' + message);
+        }
+    };
+
+    /** A driver session of the chip, or the reason why the built-in model is used instead. */
+    const openSession = (chip: Chip): OpenResult | { session?: undefined; why?: undefined } =>
+        chip.driver ? drivers.open(chip.driver) : {};
+
+    const evaluateChip = (chip: Chip, state: State): EvalResult => {
+        const { session, why } = openSession(chip);
+        if (session) {
+            return evaluateWithDriver(chip, session, state);
+        }
+        return {
+            ...evaluate(chip, state),
+            engine: 'model',
+            ...(why ? { driver_warning: why } : {}),
+        };
+    };
+
+    /* ---- chips and evaluation --------------------------------------------------------------- */
+
+    const chipResponse = (name: string): ChipResponse => {
+        const chip = getChip(name);
+        const { session, why } = openSession(chip);
+        return {
+            ...chip,
+            default_state: defaultState(chip),
+            engine: session
+                ? { kind: 'driver', driver: session.name }
+                : { kind: 'model', warning: why || '' },
+        };
+    };
+
+    const postEvaluate = (body: Body): EvalResult => {
+        if (!isObject(body) || typeof body.chip !== 'string') {
+            fail(400, 'bad request');
+        }
+        const state = body.state === undefined ? {} : body.state;
+        if (!isObject(state)) {
+            fail(400, 'state must be an object');
+        }
+        return evaluateChip(getChip(body.chip), state as State);
+    };
+
+    const postDecode = (body: Body) => {
+        const valid =
+            isObject(body) &&
+            typeof body.chip === 'string' &&
+            typeof body.register === 'string' &&
+            Number.isInteger(body.value) &&
+            (body.value as number) >= 0 &&
+            (body.value as number) <= 0xffffffff;
+        if (!valid) {
+            fail(400, 'bad request');
+        }
+        const {
+            chip: chipName,
+            register,
+            value,
+        } = body as {
+            chip: string;
+            register: string;
+            value: number;
+        };
+        const chip = getChip(chipName);
+        try {
+            return decodeRegister(chip, register, value);
+        } catch (e) {
+            return fail(400, (e as Error).message);
+        }
+    };
+
+    const postSolve = (body: Body) => {
+        if (!isObject(body) || typeof body.chip !== 'string') {
+            fail(400, 'bad request');
+        }
+        const { chip: chipName, ...request } = body;
+        const chip = getChip(chipName as string);
+        // candidates are verified by the same engine that computes the rates on screen
+        return solve(chip, request, (state) => evaluateChip(chip, state));
+    };
+
+    const postRate = (body: Body): RateResult => {
+        const valid =
+            isObject(body) &&
+            typeof body.chip === 'string' &&
+            typeof body.node === 'string' &&
+            typeof body.rate === 'number' &&
+            body.rate >= 1 &&
+            body.rate <= 1.8e19 &&
+            (body.commit === undefined || typeof body.commit === 'boolean') &&
+            (body.state === undefined || isObject(body.state));
+        if (!valid) {
+            fail(400, 'bad request');
+        }
+
+        const {
+            chip: chipName,
+            node,
+            rate,
+            commit = false,
+            state = {},
+        } = body as {
+            chip: string;
+            node: string;
+            rate: number;
+            commit?: boolean;
+            state?: State;
+        };
+        const chip = getChip(chipName);
+
+        const { session, why } = openSession(chip);
+        if (session) {
+            const result = driverRate(chip, session, state, node, Math.trunc(rate), commit);
+            return { engine: 'driver', driver: session.name, ...result };
+        }
+
+        const solved = solve(chip, {
+            targets: [{ node, freq: rate }],
+            state,
+            max_solutions: 1,
+        });
+        // undefined when nothing reaches the rate
+        const best: Solution | undefined = solved.solutions[0];
+        return {
+            engine: 'model',
+            ok: !!best,
+            rate: best ? best.freq[node] : 0,
+            ...(why ? { driver_warning: why } : {}),
+            ...(best ? {} : { error: 'no setting reaches this rate within the clock limits' }),
+            ...(best && commit ? { state: best.state } : {}),
+        };
+    };
+
+    /* ---- projects: saved settings of one chip ----------------------------------------------- */
+
+    const listProjects = (): ProjectInfo[] => {
+        let files: string[] = [];
+        try {
+            files = fs.readdirSync(projectDir);
+        } catch {
+            // nothing saved yet
+        }
+        return files
+            .filter((f) => f.endsWith('.json') && isProjectName(f.slice(0, -5)))
+            .flatMap((f) => {
+                const file = path.join(projectDir, f);
+                const doc = readProject(file);
+                if (!doc) {
+                    return [];
+                }
+                const modified = Math.floor(fs.statSync(file).mtimeMs / 1000);
+                return [{ name: f.slice(0, -5), chip: doc.chip, modified }];
+            });
+    };
+
+    const openProject = (file: string, name: string): Project => {
+        if (!fs.existsSync(file)) {
+            fail(404, 'no such project');
+        }
+        const doc = readProject(file);
+        if (!doc) {
+            fail(400, 'not a clockcfg project file');
+        }
+        if (doc.version !== 1) {
+            fail(400, 'unsupported project version');
+        }
+        const { state, warnings } = normalizeState(getChip(doc.chip), doc.state);
+        return {
+            name,
+            chip: doc.chip,
+            state,
+            warnings,
+            ...(typeof doc.project === 'string' && { project: doc.project }),
+        };
+    };
+
+    const saveProject = (
+        file: string,
+        chipName: string,
+        body: Body,
+        autosave: boolean,
+    ): SaveResult => {
+        if (!isObject(body) || !isObject(body.state)) {
+            fail(400, 'state must be an object');
+        }
+        const { state, warnings } = normalizeState(getChip(chipName), body.state);
+        const doc: ProjectFile = { format: 'clockcfg-project', version: 1, chip: chipName, state };
+        if (autosave && isProjectName(body.project as string)) {
+            doc.project = body.project;
+        }
+        writeAtomic(file, JSON.stringify(doc, null, 4));
+        return { ok: true, warnings };
+    };
+
+    /* ---- node positions --------------------------------------------------------------------- */
+
+    const getLayout = (name: string): Layout => {
+        const files = layoutFiles(name);
+        if (fs.existsSync(files.xml)) {
+            try {
+                return parseLayout(fs.readFileSync(files.xml, 'utf8'));
+            } catch (e) {
+                return fail(500, `${files.xml}: ${(e as Error).message}`);
+            }
+        }
+        if (fs.existsSync(files.json)) {
+            return JSON.parse(fs.readFileSync(files.json, 'utf8')) as Layout;
+        }
+        return fail(404, 'no saved layout');
+    };
+
+    const putLayout = (name: string, body: Body): SaveResult => {
+        if (!isObject(body)) {
+            fail(400, 'bad layout');
+        }
+        for (const [id, position] of Object.entries(body as Record<string, Body>)) {
+            const valid =
+                isObject(position) && Number.isFinite(position.x) && Number.isFinite(position.y);
+            if (!valid) {
+                fail(400, 'bad node position: ' + id);
+            }
+        }
+        const xml = serializeLayout(getChip(name), name, body as unknown as Layout);
+        writeAtomic(layoutFiles(name).xml, xml);
+        return { ok: true };
+    };
+
+    const deleteLayout = (name: string): SaveResult => {
+        const files = layoutFiles(name);
+        fs.rmSync(files.xml, { force: true });
+        fs.rmSync(files.json, { force: true });
+        return { ok: true };
+    };
+
+    /* ---- routing ---------------------------------------------------------------------------- */
+
+    /** Reject names that could leave their directory, then call the handler. */
+    const named =
+        (handler: (name: string, body: Body) => unknown, check: (name: string) => boolean) =>
+        (name: string, body: Body): unknown => {
+            if (!check(name)) {
+                fail(400, 'bad name (use letters, digits, _ and -; not starting with _)');
+            }
+            return handler(name, body);
+        };
+
+    const routes: Record<string, (argument: string, body: Body) => unknown> = {
+        'GET chips': () => store.list(),
+        'GET chip': chipResponse,
+        'POST evaluate': (_, body) => postEvaluate(body),
+        'POST decode': (_, body) => postDecode(body),
+        'POST solve': (_, body) => postSolve(body),
+        'POST rate': (_, body) => postRate(body),
+
+        'GET projects': listProjects,
+        'GET project': named((name) => openProject(projectFile(name), name), isProjectName),
+        'PUT project': named((name, body) => {
+            if (!isObject(body) || typeof body.chip !== 'string') {
+                fail(400, 'bad request');
+            }
+            return saveProject(projectFile(name), body.chip, body, false);
+        }, isProjectName),
+        'DELETE project': named((name) => {
+            fs.rmSync(projectFile(name), { force: true });
+            return { ok: true };
+        }, isProjectName),
+
+        'GET autosave': named((chip) => openProject(autosaveFile(chip), ''), validName),
+        'PUT autosave': named(
+            (chip, body) => saveProject(autosaveFile(chip), chip, body, true),
+            validName,
+        ),
+
+        'GET layout': named(getLayout, validName),
+        'PUT layout': named(putLayout, validName),
+        'DELETE layout': named(deleteLayout, validName),
+    };
+
+    return function request(method, route, body) {
+        const [head, argument = '', extra] = String(route).split('/');
+        const key = `${method} ${head}`;
+        if (extra !== undefined || !Object.hasOwn(routes, key)) {
+            return { status: 404, body: { error: 'not found' } };
+        }
+        try {
+            return { status: 200, body: routes[key](argument, body) };
+        } catch (e) {
+            let status = 500;
+            if (e instanceof HttpError) {
+                status = e.status;
+            } else if (e instanceof BadRequest) {
+                status = 400;
+            }
+            return { status, body: { error: (e as Error).message } };
+        }
+    };
+}

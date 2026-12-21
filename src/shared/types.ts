@@ -1,0 +1,233 @@
+/*
+ * Types shared by the backend (Node) and the page (Chromium). Types only: no code is emitted,
+ * so both builds can import this file.
+ */
+
+export type NodeType = 'source' | 'mux' | 'divider' | 'multiplier' | 'out' | 'mulcond' | 'gate';
+
+/** A setting of one node: a number, the selected mux input, or an on/off switch. */
+export type Value = number | string | boolean;
+
+/** Node id -> setting. */
+export type State = Record<string, Value>;
+
+export interface Limit {
+    min?: number;
+    max?: number;
+}
+
+/** One block of the clock tree. Which optional fields apply depends on `type`. */
+export interface ClockNode {
+    id: string;
+    type: NodeType;
+    label: string;
+    /** Sheet id, filled in by the loader from the file the node is in. */
+    sheet: string;
+    /** Show tags at the users instead of wires (default: true for sources). */
+    port?: boolean;
+    /** Allowed output clock in Hz. */
+    limit?: Limit;
+    unit?: string;
+    /** source: oscillator frequency in Hz. */
+    freq?: number;
+    /** mux: ids of the selectable inputs. */
+    inputs?: string[];
+    /** Every type with exactly one input. */
+    in?: string;
+    default?: Value;
+    /** Allowed settings as a list (divider, multiplier). */
+    values?: number[];
+    /** Allowed settings as [min, max] (divider, multiplier, adjustable source). */
+    range?: [number, number];
+    /** mulcond: multiply by `factor` when this divider is not 1. */
+    factor_from?: string;
+    factor?: number;
+}
+
+export interface FieldMapping {
+    /** Bit pattern, MSB first; "x" means don't care. */
+    match: string;
+    value: Value;
+}
+
+export interface RegisterField {
+    name: string;
+    node: string;
+    /** [high, low] */
+    bits: [number, number];
+    map?: FieldMapping[];
+}
+
+export interface Register {
+    id: string;
+    name?: string;
+    address?: string;
+    reset?: number | string;
+    fields: RegisterField[];
+}
+
+export interface Pll {
+    id: string;
+    label?: string;
+    /** Input divider node. */
+    m: string;
+    /** Multiplier node. */
+    n: string;
+    /** Output divider nodes. */
+    outputs: string[];
+}
+
+export interface Sheet {
+    id: string;
+    title: string;
+}
+
+export interface Position {
+    x: number;
+    y: number;
+    port?: boolean;
+}
+
+/** Node id -> position on its sheet. */
+export type Layout = Record<string, Position>;
+
+export interface Chip {
+    chip: string;
+    title?: string;
+    driver?: string;
+    flash?: { node: string; step: number };
+    summary?: string[];
+    sheets: Sheet[];
+    nodes: ClockNode[];
+    registers: Register[];
+    plls: Pll[];
+    /** Default node positions. */
+    layout: Layout;
+}
+
+export type EngineInfo = { kind: 'driver'; driver: string } | { kind: 'model'; warning: string };
+
+export interface ChipResponse extends Chip {
+    default_state: State;
+    engine: EngineInfo;
+}
+
+/** A message attached to a node (empty id: not about one node). */
+export interface Issue {
+    id: string;
+    msg: string;
+}
+
+export interface FieldOption {
+    raw: number;
+    pattern: string;
+    label: string;
+}
+
+export interface FieldView {
+    name: string;
+    hi: number;
+    lo: number;
+    node: string;
+    kind: 'map' | 'direct';
+    options?: FieldOption[];
+    /** Selected option, -1 if the node value has no encoding. */
+    sel?: number;
+    range?: [number, number];
+    /** False when the node value cannot be encoded; the field then keeps its reset bits. */
+    ok: boolean;
+    raw: number;
+}
+
+export interface RegisterView {
+    id: string;
+    name: string;
+    address: string;
+    reset: number;
+    value: number;
+    fields: FieldView[];
+}
+
+export interface EvalResult {
+    /** Node id -> output clock in Hz. */
+    freq: Record<string, number>;
+    errors: Issue[];
+    /** Set when the chip description itself cannot be evaluated. */
+    fatal?: string;
+    registers: RegisterView[];
+    choices: Record<string, (string | number)[]>;
+    flash_ws?: number;
+    engine?: 'model' | 'driver';
+    driver?: string;
+    driver_warning?: string;
+    notes?: Issue[];
+}
+
+export interface DecodeResult {
+    changes: State;
+    errors: { field: string; msg: string }[];
+}
+
+export interface Change {
+    id: string;
+    from: Value | null;
+    to: Value;
+}
+
+export interface TargetResult {
+    node: string;
+    target: number;
+    actual: number;
+    error: number;
+}
+
+export interface Solution {
+    state: State;
+    freq: Record<string, number>;
+    changes: Change[];
+    targets: TargetResult[];
+    error: number;
+}
+
+export interface SolveResult {
+    solutions: Solution[];
+    exact: boolean;
+    tolerance: number | null;
+    truncated: boolean;
+}
+
+export interface RateResult {
+    engine: 'model' | 'driver';
+    driver?: string;
+    driver_warning?: string;
+    ok: boolean;
+    rate: number;
+    error?: string;
+    state?: State;
+}
+
+export interface ProjectInfo {
+    name: string;
+    chip: string;
+    /** Seconds since the epoch. */
+    modified: number;
+}
+
+export interface Project {
+    name: string;
+    chip: string;
+    state: State;
+    warnings: Issue[];
+    /** Autosave only: the project that was open. */
+    project?: string;
+}
+
+export interface SaveResult {
+    ok: boolean;
+    warnings?: Issue[];
+}
+
+export interface Response<T = unknown> {
+    status: number;
+    body: T;
+}
