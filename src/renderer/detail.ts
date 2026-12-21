@@ -1,0 +1,407 @@
+/*
+ * Panel of the selected node: its values, clock limits, "set rate", port toggle and registers.
+ */
+import type { ClockNode, DecodeResult, FieldView, RateResult, RegisterView } from '../shared/types';
+import { api } from './api.js';
+import { applyChanges, evaluate, paint } from './controller.js';
+import { build, setSelected } from './diagram.js';
+import { button, byId, html, option, setStatus, svgRoot, isTyping } from './dom.js';
+import { formatClock, formatHex, formatHz } from './format.js';
+import { pushUndo, setLayoutDirty } from './layout-edit.js';
+import { closeModal, isModalOpen } from './modal.js';
+import { app, consumersOf, inputsOf, isPort, limitOf, nodeById } from './store.js';
+
+interface FieldWidgets {
+    name: string;
+    input: HTMLInputElement | HTMLSelectElement;
+    /** Cell with the raw bits. */
+    bits: HTMLTableCellElement;
+    row: HTMLTableRowElement;
+}
+
+interface RegisterWidgets {
+    id: string;
+    hex: HTMLInputElement;
+    /** Current register value. */
+    value: number;
+    fields: FieldWidgets[];
+}
+
+/** Cells of the panel that change with every evaluation. */
+interface LiveCells {
+    frequency: HTMLElement;
+    usage?: HTMLElement;
+    status: HTMLElement;
+}
+
+/** What the panel was built for; it is rebuilt only when this changes. */
+let builtFor: string | null = null;
+let live: LiveCells;
+let registers: RegisterWidgets[] = [];
+
+export function select(id: string | null): void {
+    if (app.selected === id) {
+        return;
+    }
+    setSelected(app.selected, false);
+    app.selected = id;
+    setSelected(id, true);
+    builtFor = null;
+    updateDetail();
+}
+
+/** Forget the panel, e.g. after loading another chip. */
+export function resetDetail(): void {
+    builtFor = null;
+}
+
+export function initDetail(): void {
+    // a click on the empty canvas deselects
+    const canvas = svgRoot();
+    canvas.addEventListener('pointerdown', (event) => {
+        if (event.target === canvas && !app.panKey && event.button === 0) {
+            select(null);
+        }
+    });
+    addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') {
+            return;
+        }
+        if (isModalOpen()) {
+            closeModal();
+        } else if (!isTyping(event.target)) {
+            select(null);
+        }
+    });
+}
+
+/* ---- live values ---------------------------------------------------------------------------- */
+
+function updateRegister(widgets: RegisterWidgets, register: RegisterView): void {
+    if (document.activeElement !== widgets.hex) {
+        widgets.hex.value = formatHex(register.value);
+    }
+    widgets.value = register.value;
+
+    for (const field of widgets.fields) {
+        const view = register.fields.find((f) => f.name === field.name);
+        if (!view) {
+            continue;
+        }
+        const width = view.hi - view.lo + 1;
+        field.bits.textContent = view.ok
+            ? `${view.raw.toString(2).padStart(width, '0')}b`
+            : 'invalid';
+        field.row.classList.toggle('bad', !view.ok);
+
+        if (document.activeElement === field.input) {
+            continue;
+        }
+        if (view.kind === 'map') {
+            // -1 when the node value has no encoding
+            (field.input as HTMLSelectElement).selectedIndex = view.sel!;
+        } else {
+            field.input.value = view.ok ? String(view.raw) : '';
+        }
+    }
+}
+
+export function updateDetail(): void {
+    const panel = byId('detail');
+    if (!app.selected || !app.chip) {
+        panel.hidden = true;
+        panel.replaceChildren();
+        builtFor = null;
+        registers = [];
+        return;
+    }
+    const result = app.result;
+    if (!result) {
+        return;
+    }
+    const node = nodeById(app.selected)!;
+    panel.hidden = false;
+
+    const key = app.chipName + ':' + app.selected;
+    if (builtFor !== key) {
+        buildDetail(node);
+        builtFor = key;
+    }
+
+    const hz = result.freq[node.id];
+    const limit = limitOf(node);
+    const messages = new Set(result.errors.filter((e) => e.id === node.id).map((e) => e.msg));
+
+    live.frequency.textContent = formatClock(hz);
+    live.frequency.className = messages.size ? 'bad' : '';
+    if (live.usage) {
+        const percent = limit?.max && hz ? `${((hz / limit.max) * 100).toFixed(1)} % of max` : '';
+        live.usage.textContent = percent;
+    }
+    live.status.textContent = [...messages].join('; ');
+
+    for (const widgets of registers) {
+        const register = result.registers.find((r) => r.id === widgets.id);
+        if (register) {
+            updateRegister(widgets, register);
+        }
+    }
+}
+
+/* ---- building the panel --------------------------------------------------------------------- */
+
+/** Add a name/value line and return the value cell. */
+function line(list: HTMLDListElement, name: string, value: string): HTMLElement {
+    const cell = html('dd', '', value);
+    list.append(html('dt', '', name), cell);
+    return cell;
+}
+
+function buildHeader(node: ClockNode): HTMLElement {
+    const header = html('h2');
+    const close = button('\u00d7', () => select(null));
+    close.title = 'Close (Esc)';
+    header.append(html('span', '', node.label), close);
+    return header;
+}
+
+function buildValues(node: ClockNode): HTMLDListElement {
+    const list = html('dl', 'kv');
+    line(list, 'Node', `${node.id} (${node.type})`);
+    const inputs = inputsOf(node);
+    if (inputs.length) {
+        line(list, 'Input', inputs.join(', '));
+    }
+    const frequency = line(list, 'Frequency', '');
+
+    let usage: HTMLElement | undefined;
+    const limit = limitOf(node);
+    if (limit) {
+        line(list, 'Min clock', limit.min !== undefined ? formatHz(limit.min) : '\u2014');
+        line(list, 'Max clock', limit.max !== undefined ? formatHz(limit.max) : '\u2014');
+        usage = line(list, 'Usage', '');
+    }
+    if (node.range && node.type !== 'source') {
+        line(list, 'Value range', `${node.range[0]} \u2013 ${node.range[1]}`);
+    }
+    const status = line(list, 'Status', '');
+    status.className = 'bad';
+
+    live = { frequency, usage, status };
+    return list;
+}
+
+/** "Set rate": ask the chipset driver (or the solver) for a rate on this node, then apply it. */
+function buildRateRow(node: ClockNode): HTMLElement {
+    const row = html('div', 'raterow');
+    const input = html('input');
+    input.type = 'number';
+    input.step = 'any';
+    input.min = '0';
+    input.placeholder = 'MHz';
+    input.title = 'Target rate in MHz';
+    const message = html('div', 'ratemsg');
+
+    const show = (text: string, isError = false): void => {
+        message.textContent = text;
+        message.className = isError ? 'ratemsg bad' : 'ratemsg';
+    };
+
+    const run = async (commit: boolean): Promise<void> => {
+        const mhz = +input.value;
+        if (!(mhz > 0)) {
+            show('Enter a rate in MHz.', true);
+            return;
+        }
+        determine.disabled = set.disabled = true;
+        try {
+            const result = await api<RateResult>('rate', 'POST', {
+                chip: app.chipName,
+                state: app.state,
+                node: node.id,
+                rate: Math.round(mhz * 1e6),
+                commit,
+            });
+            if (!result.ok) {
+                show(result.error || 'cannot reach this rate', true);
+            } else if (commit) {
+                applyChanges(result.state!);
+                show(`Set: ${formatHz(result.rate)}`);
+            } else {
+                show(`Closest: ${formatHz(result.rate)}`);
+            }
+        } catch (e) {
+            show((e as Error).message, true);
+        }
+        determine.disabled = set.disabled = false;
+    };
+
+    const determine = button('Determine', () => run(false));
+    determine.title = 'Show the closest rate that can be reached';
+    const set = button('Set', () => run(true));
+    set.title = 'Change the settings to reach this rate';
+    input.onkeydown = (event) => {
+        if (event.key === 'Enter') {
+            run(true);
+        }
+    };
+
+    row.append(input, determine, set, message);
+    return row;
+}
+
+function buildPortToggle(node: ClockNode): HTMLElement {
+    const label = html('label', 'chk');
+    label.title = 'Users of this clock show a tag instead of a wire. Kept with "Save layout".';
+
+    const checkbox = html('input');
+    checkbox.type = 'checkbox';
+    checkbox.id = 'portChk';
+    checkbox.checked = isPort(node);
+    checkbox.onchange = () => {
+        pushUndo(structuredClone(app.positions));
+        app.positions[node.id] = { ...app.positions[node.id], port: checkbox.checked };
+        setLayoutDirty(true);
+        build();
+        paint();
+    };
+
+    label.append(checkbox, 'Show as port (no wires)');
+    return label;
+}
+
+/** Editor of one register field. `write` stores a raw field value in the register. */
+function buildFieldInput(
+    field: FieldView,
+    write: (raw: number) => void,
+): HTMLInputElement | HTMLSelectElement {
+    if (field.kind === 'map') {
+        const choice = html('select');
+        field.options!.forEach((o, i) => {
+            choice.appendChild(option(i, `${o.label}  (${o.pattern})`));
+        });
+        choice.onchange = () => write(field.options![+choice.value].raw);
+        return choice;
+    }
+
+    const mask = 2 ** (field.hi - field.lo + 1) - 1;
+    const number = html('input');
+    number.type = 'number';
+    number.min = '0';
+    number.max = String(mask);
+    number.step = '1';
+    if (field.range) {
+        number.title = `valid ${field.range[0]} \u2013 ${field.range[1]}`;
+    }
+    number.onchange = () => {
+        const value = Number(number.value);
+        if (number.value === '' || !Number.isInteger(value) || value < 0 || value > mask) {
+            setStatus(`${field.name}: must be 0\u2013${mask}`, true);
+            updateDetail();
+            return;
+        }
+        write(value);
+    };
+    return number;
+}
+
+function buildFieldRow(
+    field: FieldView,
+    registerId: string,
+    widgets: RegisterWidgets,
+    selected: string,
+): HTMLTableRowElement {
+    const row = html('tr', field.node === selected ? 'mine' : '');
+
+    const name = html('td', 'fn', field.name + ' ');
+    const range = field.hi === field.lo ? `[${field.hi}]` : `[${field.hi}:${field.lo}]`;
+    name.appendChild(html('small', '', range));
+
+    // replace the bits of this field and keep the others
+    const write = (raw: number): void => {
+        const mask = 2 ** (field.hi - field.lo + 1) - 1;
+        const cleared = widgets.value & ~((mask * 2 ** field.lo) >>> 0);
+        const value = (cleared | ((raw * 2 ** field.lo) >>> 0)) >>> 0;
+        applyRegister(registerId, value);
+    };
+    const input = buildFieldInput(field, write);
+
+    const valueCell = html('td', 'fv');
+    valueCell.appendChild(input);
+    const bits = html('td', 'fr');
+    row.append(name, valueCell, bits);
+    widgets.fields.push({ name: field.name, input, bits, row });
+    return row;
+}
+
+function buildRegister(register: RegisterView, selected: string): HTMLElement {
+    const box = html('div', 'reg');
+
+    const head = html('div', 'rh');
+    head.append(html('span', '', register.name), html('span', 'ra', register.address));
+
+    const hex = html('input');
+    hex.spellcheck = false;
+    hex.title = 'Register value (hex). Enter to apply.';
+    hex.onchange = () => {
+        const match = /^(0x)?([0-9a-f]{1,8})$/i.exec(hex.value.trim());
+        if (!match) {
+            setStatus('invalid hex value', true);
+            updateDetail();
+            return;
+        }
+        applyRegister(register.id, parseInt(match[2], 16) >>> 0);
+    };
+    const reset = button('Reset', () => applyRegister(register.id, register.reset));
+    reset.title = 'Write the reset value ' + formatHex(register.reset);
+    const valueRow = html('div', 'rv');
+    valueRow.append(hex, reset);
+
+    const widgets: RegisterWidgets = { id: register.id, hex, value: register.value, fields: [] };
+    const table = html('table');
+    for (const field of register.fields) {
+        table.appendChild(buildFieldRow(field, register.id, widgets, selected));
+    }
+    registers.push(widgets);
+
+    box.append(head, valueRow, table, html('p', 'note', 'Bits not listed keep their reset value.'));
+    return box;
+}
+
+function buildDetail(node: ClockNode): void {
+    const panel = byId('detail');
+    registers = [];
+    panel.replaceChildren(buildHeader(node), buildValues(node));
+
+    if (node.type !== 'gate') {
+        panel.appendChild(buildRateRow(node));
+    }
+    if (consumersOf(node.id).length) {
+        panel.appendChild(buildPortToggle(node));
+    }
+
+    const mapped = app.result!.registers.filter((r) => r.fields.some((f) => f.node === node.id));
+    if (!mapped.length) {
+        panel.appendChild(html('p', 'note', 'No register is mapped to this node.'));
+        return;
+    }
+    panel.appendChild(html('h2', '', 'Registers'));
+    panel.append(...mapped.map((r) => buildRegister(r, node.id)));
+}
+
+/** Apply a raw register value: the backend turns it into node values, then we re-evaluate. */
+async function applyRegister(id: string, value: number): Promise<void> {
+    try {
+        const result = await api<DecodeResult>('decode', 'POST', {
+            chip: app.chipName,
+            register: id,
+            value,
+        });
+        applyChanges(result.changes);
+        const problems = result.errors.map((e) => `${e.field}: ${e.msg}`).join('; ');
+        setStatus(problems || `${id} = ${formatHex(value)}`, result.errors.length > 0);
+    } catch (e) {
+        setStatus('register write failed: ' + (e as Error).message, true);
+        evaluate();
+    }
+}
