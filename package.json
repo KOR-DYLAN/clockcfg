@@ -1,0 +1,29 @@
+{
+  "name": "clockcfg",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Clock tree configuration tool",
+  "main": "dist/node/main/main.js",
+  "scripts": {
+    "build": "npm run build:addon && npm run build:drivers && npm run build:ts",
+    "build:addon": "node-gyp rebuild --directory native",
+    "build:drivers": "cmake -S . -B build && cmake --build build --config Release",
+    "build:ts": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.node.json && tsc -p tsconfig.renderer.json",
+    "start": "npm run build:ts && electron .",
+    "test": "npm run build:ts && node --test dist/node/test/*.test.js",
+    "lint": "eslint src && prettier --check .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "electron": "^45.8.2",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "yaml": "^2.9.1"
+  }
+}
