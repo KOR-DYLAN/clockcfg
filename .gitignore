@@ -4,3 +4,6 @@ build/
 native/build/
 layouts/
 projects/_autosave_*
+.claude/*
+*.log
+CLAUDE.md
