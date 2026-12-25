@@ -3,8 +3,7 @@
  */
 import type { Project, ProjectInfo, SaveResult, State } from '../shared/types';
 import { api } from './api.js';
-import { evaluate } from './controller.js';
-import { syncControls } from './diagram.js';
+import { applyStateWithHighlight } from './controller.js';
 import { button, byId, html, setStatus } from './dom.js';
 import { loadChip } from './loader.js';
 import { closeModal, openModal } from './modal.js';
@@ -73,7 +72,9 @@ function scheduleAutosave(): void {
 /* ---- restore, open, save -------------------------------------------------------------------- */
 
 const warningText = (warnings: { id: string; msg: string }[]): string =>
-    warnings.length ? ' (' + warnings.map((w) => `${w.id}: ${w.msg}`).join('; ') + ')' : '';
+    warnings.length
+        ? ' (' + warnings.map((w) => (w.id ? `${w.id}: ${w.msg}` : w.msg)).join('; ') + ')'
+        : '';
 
 /** Called while loading a chip: use the given project, else the last session, else defaults. */
 export async function restoreSettings(preset?: Project): Promise<void> {
@@ -90,7 +91,8 @@ export async function restoreSettings(preset?: Project): Promise<void> {
         }
     }
 
-    app.state = { ...chip().default_state, ...source.state };
+    // the API returns a full normalized state (not a delta)
+    app.state = { ...source.state };
     app.project = source.project || null;
 
     if (app.project && !restored) {
@@ -99,26 +101,20 @@ export async function restoreSettings(preset?: Project): Promise<void> {
         // autosave: compare with the project file on disk
         try {
             const project = await api<Project>('project/' + app.project);
-            app.savedSnapshot = snapshot({ ...chip().default_state, ...project.state });
+            app.savedSnapshot = snapshot({ ...project.state });
         } catch {
             app.project = null;
         }
     }
-    setStatus(
-        restored
-            ? 'restored last session'
-            : `opened ${app.project}${warningText(source.warnings || [])}`,
-    );
+    const warnings = warningText(source.warnings || []);
+    setStatus(restored ? 'restored last session' + warnings : `opened ${app.project}${warnings}`);
 }
 
 /** Same chip: swap the values in place. */
 function applySettings(name: string | null, state: State): void {
-    app.state = { ...chip().default_state, ...state };
     app.project = name;
-    app.savedSnapshot = name ? snapshot(app.state) : null;
-    syncControls();
-    evaluate();
-    stateChanged();
+    app.savedSnapshot = name ? snapshot(state) : null;
+    applyStateWithHighlight(state);
 }
 
 /** Ask before throwing away unsaved settings. */
@@ -307,12 +303,6 @@ async function showSaveAs(): Promise<void> {
 }
 
 export function initProjects(): void {
-    byId('newBtn').onclick = () => {
-        guardDirty(() => {
-            applySettings(null, {});
-            setStatus('default settings');
-        });
-    };
     byId('openBtn').onclick = () => guardDirty(showOpenList);
     byId('saveAsBtn').onclick = showSaveAs;
 

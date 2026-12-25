@@ -27,11 +27,15 @@ export const app = {
     /** Last evaluation. */
     result: null as EvalResult | null,
     sheet: '',
+    /** Scale of the diagram (1 = 100%). */
+    zoom: 1,
     selected: null as string | null,
     /** Name of the open project, null if unsaved. */
     project: null as string | null,
     /** Settings as last saved to that project. */
     savedSnapshot: null as string | null,
+    /** Last applied `chips/defaults/...` preset id (runtime). */
+    presetId: null as string | null,
 };
 
 export function chip(): ChipResponse {
@@ -41,8 +45,39 @@ export function chip(): ChipResponse {
     return app.chip;
 }
 
+interface Index {
+    byId: Map<string, ClockNode>;
+    users: Map<string, ClockNode[]>;
+}
+
+const indexes = new WeakMap<ChipResponse, Index>();
+
+/** Lookups by id, built once per loaded chip (large chips have thousands of nodes). */
+function index(): Index {
+    const current = chip();
+    let found = indexes.get(current);
+    if (!found) {
+        found = { byId: new Map(), users: new Map() };
+        for (const n of current.nodes) {
+            found.byId.set(n.id, n);
+        }
+        for (const n of current.nodes) {
+            for (const input of new Set(inputsOf(n))) {
+                const list = found.users.get(input);
+                if (list) {
+                    list.push(n);
+                } else {
+                    found.users.set(input, [n]);
+                }
+            }
+        }
+        indexes.set(current, found);
+    }
+    return found;
+}
+
 export function nodeById(id: string): ClockNode | undefined {
-    return chip().nodes.find((n) => n.id === id);
+    return index().byId.get(id);
 }
 
 export function sheets(): Sheet[] {
@@ -62,7 +97,7 @@ export function inputsOf(node: ClockNode): string[] {
 }
 
 export function consumersOf(id: string): ClockNode[] {
-    return chip().nodes.filter((n) => inputsOf(n).includes(id));
+    return index().users.get(id) ?? [];
 }
 
 /**
@@ -73,12 +108,12 @@ export function isPort(node: ClockNode): boolean {
     return app.positions[node.id]?.port ?? node.port ?? node.type === 'source';
 }
 
-/** Clock limits of a node (Hz). Free-running sources show their allowed input range instead. */
+/** Clock limits of a node (Hz). Adjustable sources and PLLs show their allowed range instead. */
 export function limitOf(node: ClockNode): Limit | null {
     if (node.limit) {
         return node.limit;
     }
-    if (node.type === 'source' && node.range) {
+    if ((node.type === 'source' || node.type === 'pll') && node.range) {
         return { min: node.range[0], max: node.range[1] };
     }
     return null;

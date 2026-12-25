@@ -7,6 +7,7 @@
     --err: #d92d20;
     --ok: #067647;
     --mute: #667085;
+    --focus: #ea580c;
     color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -19,6 +20,7 @@
         --err: #ff6b5e;
         --ok: #4cd08a;
         --mute: #9aa3b5;
+        --focus: #fb923c;
     }
 }
 * {
@@ -103,9 +105,15 @@ main {
     flex-direction: column;
     min-width: 0;
 }
-#canvasWrap {
+#view {
     flex: 1;
     min-height: 0;
+    display: flex;
+    position: relative;
+}
+#canvasWrap {
+    flex: 1;
+    min-width: 0;
     overflow: auto;
     background-image: radial-gradient(var(--line) 1px, transparent 1px);
     background-size: 20px 20px;
@@ -169,6 +177,26 @@ main {
 .node.mux {
     --kind: #8b5cf6;
 }
+.node.mux.tall .mrow text {
+    font-size: 11px;
+}
+.node.mux .lbl {
+    font-size: 11px;
+}
+.node.mux .mux-body {
+    stroke-linejoin: round;
+}
+.node.mux .mux-list {
+    pointer-events: none;
+}
+.node.mux .mux-list .mrow {
+    pointer-events: all;
+}
+.node.mux .mux-in {
+    fill: var(--card);
+    stroke: var(--kind);
+    stroke-width: 1.4;
+}
 .node.divider {
     --kind: #ea580c;
 }
@@ -177,6 +205,9 @@ main {
 }
 .node.gate {
     --kind: #64748b;
+}
+.node.pll {
+    --kind: #db2777;
 }
 .node .box {
     fill: var(--card);
@@ -205,12 +236,18 @@ main {
     font-size: 20px;
     font-weight: 700;
 }
+.node .op.small {
+    font-size: 10px;
+}
 .node text {
     fill: var(--fg);
 }
 .node .lbl {
     font-size: 12px;
     font-weight: 600;
+}
+.node.mux .lbl {
+    font-size: 11px;
 }
 .node .hz {
     font-size: 12px;
@@ -243,6 +280,15 @@ main {
 .node.trace .box {
     stroke: var(--accent);
     stroke-width: 4;
+}
+.node.chg .box {
+    stroke: #c77800;
+    stroke-width: 3.2;
+    filter: drop-shadow(0 0 4px color-mix(in srgb, #c77800 55%, transparent));
+}
+.node.chg .hz {
+    fill: #c77800;
+    font-weight: 700;
 }
 .node foreignObject select,
 .node foreignObject input {
@@ -336,8 +382,11 @@ main {
     stroke-width: 2.4;
 }
 .edge.dead {
-    stroke-dasharray: 3 4;
-    opacity: 0.5;
+    stroke: var(--mute);
+    stroke-dasharray: 8 6;
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    opacity: 1;
 }
 /* where wires of one clock branch */
 .junction {
@@ -345,6 +394,24 @@ main {
 }
 .junction.active {
     fill: var(--accent);
+}
+.junction.dead {
+    fill: var(--mute);
+    opacity: 0.95;
+}
+/* connections of the selected node */
+.edge.focus {
+    stroke: var(--focus);
+    stroke-width: 3.2;
+    opacity: 1;
+}
+.port.focus .flag {
+    stroke: var(--focus);
+    stroke-width: 2.4;
+}
+.node.near .box {
+    stroke: var(--focus);
+    stroke-width: 2.6;
 }
 .port {
     cursor: pointer;
@@ -361,11 +428,13 @@ main {
     font-variant-numeric: tabular-nums;
 }
 .port.dead .flag {
-    stroke: var(--line);
-    stroke-dasharray: 3 2;
+    stroke: var(--mute);
+    stroke-dasharray: 8 5;
+    stroke-width: 2.2;
 }
 .port.dead text {
-    opacity: 0.55;
+    fill: var(--fg);
+    opacity: 0.72;
 }
 .port.err .flag {
     stroke: var(--err);
@@ -395,6 +464,20 @@ main {
     stroke: #0891b2;
     stroke-dasharray: 6 4;
 }
+/* the nodes of one driver clock (selector, divider, gate) */
+.group.set rect {
+    fill: var(--card);
+    stroke: var(--mute);
+    stroke-dasharray: none;
+    stroke-opacity: 0.6;
+}
+/* node group: a band of nodes of one kind */
+.group.band rect {
+    fill: color-mix(in srgb, var(--line) 5%, transparent);
+    stroke: var(--line);
+    stroke-dasharray: none;
+    stroke-opacity: 0.5;
+}
 .group text {
     fill: var(--mute);
     font-size: 12px;
@@ -418,6 +501,34 @@ main {
 .editing .node foreignObject,
 .editing .node .port {
     pointer-events: none;
+}
+
+/* zoom, floating at the bottom right of the diagram (clear of the scroll bars) */
+.zoom {
+    display: flex;
+    position: absolute;
+    right: 24px;
+    bottom: 24px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+    border-radius: 6px;
+}
+#canvasWrap.no-grid {
+    background-image: none;
+}
+.zoom button {
+    border-radius: 0;
+    margin-left: -1px;
+}
+.zoom button:first-child {
+    border-radius: 6px 0 0 6px;
+    margin-left: 0;
+}
+.zoom button:last-child {
+    border-radius: 0 6px 6px 0;
+}
+#zoomLabel {
+    min-width: 58px;
+    font-variant-numeric: tabular-nums;
 }
 
 /* pan (Space + drag / middle button) */
@@ -658,17 +769,68 @@ main {
 .mbox.wide {
     width: min(640px, 94vw);
 }
+/* clock tree */
+.mbox.full {
+    width: 94vw;
+    height: 86vh;
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+}
+.mbox.full #mBody {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.treebar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.mbox .treebar input[type='text'] {
+    width: 260px;
+}
+.treebar .count {
+    flex: 1;
+    color: var(--mute);
+}
+.tree {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 0;
+    font:
+        12px/1.5 ui-monospace,
+        'DejaVu Sans Mono',
+        monospace;
+    white-space: pre;
+}
+.tline {
+    padding: 0 10px;
+    cursor: pointer;
+}
+.tline:hover {
+    background: color-mix(in srgb, var(--focus) 12%, transparent);
+}
+.tline.off {
+    color: var(--mute);
+}
 .trow {
     display: flex;
     gap: 6px;
     align-items: center;
     margin: 4px 0;
 }
-.trow select {
+.trow input[type='text'] {
     flex: 1;
     min-width: 0;
+    text-align: left;
 }
-.trow input {
+.trow input[type='number'] {
     width: 120px;
     text-align: right;
 }

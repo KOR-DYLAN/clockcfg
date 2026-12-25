@@ -19,6 +19,10 @@ export interface Connection {
     to: Point;
     /** Below this y a wire can safely go back to the left. */
     bottom: number;
+    /** Leave the source vertically before crossing the long mux run (mux columns). */
+    dropFirst?: boolean;
+    /** PLL bottom center → post-div top center (stack inside the PLL cell). */
+    pllStack?: boolean;
 }
 
 export interface Junction extends Point {
@@ -34,9 +38,9 @@ export interface Routing {
 /** Radius of the arc where a wire jumps over another one. */
 export const HOP = 6;
 /** Horizontal distance between neighbouring vertical wires. */
-const LANE = 12;
+const LANE = 14;
 /** Length of the stubs of a wire that has to go backwards. */
-const STUB = 14;
+const STUB = 18;
 
 /** A target closer than this to the right of the source is reached by going around. */
 const MIN_GAP = 16;
@@ -75,6 +79,20 @@ function laneOffsets(connections: Connection[]): Map<string, number> {
 /** Corner points of one wire. */
 function polyline(c: Connection, offsets: Map<string, number>): Point[] {
     const { from, to } = c;
+    if (c.pllStack) {
+        if (from.x === to.x) {
+            return [from, to];
+        }
+        const midY = Math.round((from.y + to.y) / 2);
+        return [from, { x: from.x, y: midY }, { x: to.x, y: midY }, to];
+    }
+    if (c.dropFirst) {
+        const stub = from.x + STUB;
+        if (from.y === to.y) {
+            return [from, { x: stub, y: from.y }, { x: to.x, y: to.y }];
+        }
+        return [from, { x: stub, y: from.y }, { x: stub, y: to.y }, to];
+    }
     if (!isForward(c)) {
         // around: right, down, back to the left, to the input
         return [
@@ -106,17 +124,39 @@ const isVertical = (s: Segment): boolean => s.a.x === s.b.x && s.a.y !== s.b.y;
 const between = (value: number, a: number, b: number, margin: number): boolean =>
     value > Math.min(a, b) + margin && value < Math.max(a, b) - margin;
 
-/** x positions where the horizontal segment a-b has to jump over another net. */
-function crossings(a: Point, b: Point, net: string, verticals: Segment[]): number[] {
-    const found = verticals
-        .filter(
-            (v) => v.net !== net && between(v.a.x, a.x, b.x, HOP) && between(a.y, v.a.y, v.b.y, 1),
-        )
-        .map((v) => v.a.x);
-    return [...new Set(found)].sort((p, q) => p - q);
+/** Index of the first vertical (sorted by x) right of `x`. */
+function firstRightOf(verticals: Segment[], x: number): number {
+    let lo = 0;
+    let hi = verticals.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (verticals[mid].a.x <= x) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
 }
 
-/** Path data of one wire, with arcs at the crossings. */
+/** x positions where the horizontal segment a-b has to jump over another net. */
+function crossings(a: Point, b: Point, net: string, verticals: Segment[]): number[] {
+    const left = Math.min(a.x, b.x) + HOP;
+    const right = Math.max(a.x, b.x) - HOP;
+    const found: number[] = [];
+    for (let i = firstRightOf(verticals, left); i < verticals.length; i++) {
+        const v = verticals[i];
+        if (v.a.x >= right) {
+            break;
+        }
+        if (v.net !== net && between(a.y, v.a.y, v.b.y, 1) && found.at(-1) !== v.a.x) {
+            found.push(v.a.x);
+        }
+    }
+    return found;
+}
+
+/** Path data of one wire, with arcs at the crossings. `verticals` is sorted by x. */
 function pathData(points: Point[], net: string, verticals: Segment[]): string {
     let d = `M${points[0].x},${points[0].y}`;
 
@@ -152,15 +192,26 @@ function pathData(points: Point[], net: string, verticals: Segment[]): string {
 
 /** Points where three or more wire directions of one net meet. */
 function findJunctions(segments: Segment[]): Junction[] {
+    const nets = new Map<string, Segment[]>();
+    for (const s of segments) {
+        const list = nets.get(s.net);
+        if (list) {
+            list.push(s);
+        } else {
+            nets.set(s.net, [s]);
+        }
+    }
+    return [...nets.values()].flatMap(netJunctions);
+}
+
+/** Junctions of the segments of one net. */
+function netJunctions(segments: Segment[]): Junction[] {
     const junctions = new Map<string, Junction>();
 
     for (const { net, a, b } of segments) {
         for (const point of [a, b]) {
             const directions = new Set<string>();
             for (const s of segments) {
-                if (s.net !== net) {
-                    continue;
-                }
                 const onHorizontal =
                     s.a.y === point.y && s.b.y === point.y && between(point.x, s.a.x, s.b.x, -0.5);
                 const onVertical =
@@ -191,7 +242,7 @@ export function routeAll(connections: Connection[]): Routing {
     const segments: Segment[] = lines.flatMap((points, i) =>
         points.slice(1).map((b, k) => ({ net: connections[i].net, a: points[k], b })),
     );
-    const verticals = segments.filter(isVertical);
+    const verticals = segments.filter(isVertical).sort((p, q) => p.a.x - q.a.x);
 
     return {
         paths: lines.map((points, i) => pathData(points, connections[i].net, verticals)),

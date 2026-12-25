@@ -3,13 +3,11 @@
  */
 import type { ClockNode, Solution, SolveResult } from '../shared/types';
 import { api } from './api.js';
-import { evaluate } from './controller.js';
-import { syncControls } from './diagram.js';
+import { applyStateWithHighlight } from './controller.js';
 import { button, byId, html, option, setStatus } from './dom.js';
 import { formatError, formatHz, formatValue } from './format.js';
 import { closeModal, openModal } from './modal.js';
-import { stateChanged } from './projects.js';
-import { app, chip, nodeById } from './store.js';
+import { app, chip, inputsOf, nodeById } from './store.js';
 
 const MHz = (hz: number): number => +(hz / 1e6).toPrecision(9);
 
@@ -23,40 +21,79 @@ interface TargetRow {
     read(): Target;
 }
 
-/** A node selector with a frequency in MHz. */
+const CHOICES_ID = 'solveChoices';
+
+const isAdjustable = (n: ClockNode): boolean =>
+    n.type === 'mux' ||
+    ((n.type === 'divider' || n.type === 'multiplier') && !!(n.values || n.range));
+
+/**
+ * Clocks that can be a target: those the solver can change, i.e. with a mux or divider in their
+ * path (it leaves sources and PLLs alone). The parts of one driver clock (`hw`) are left out in
+ * favour of the clock itself. The clocks of the summary come first.
+ */
+function targetChoices(): ClockNode[] {
+    const steerable = new Map<string, boolean>();
+    const visit = (n: ClockNode): boolean => {
+        const known = steerable.get(n.id);
+        if (known !== undefined) {
+            return known;
+        }
+        steerable.set(n.id, false); // a loop of muxes ends here
+        const result =
+            n.type !== 'pll' && (isAdjustable(n) || inputsOf(n).some((id) => visit(nodeById(id)!)));
+        steerable.set(n.id, result);
+        return result;
+    };
+    const summary = new Set(chip().summary || []);
+    const choices = chip().nodes.filter(
+        (n) => visit(n) && !(n.hw && n.hw !== n.id && nodeById(n.hw)),
+    );
+    return [
+        ...choices.filter((n) => summary.has(n.id)),
+        ...choices.filter((n) => !summary.has(n.id)),
+    ];
+}
+
+/** A clock name (with suggestions) and a frequency in MHz. */
 function targetRow(
-    choices: ClockNode[],
     node: string,
-    mhz: number,
+    currentMHz: (id: string) => number,
     onRemove: () => void,
 ): TargetRow {
     const element = html('div', 'trow');
-    const select = html('select');
-    for (const n of choices) {
-        const label = n.label.replace(/\s*\/$/, '');
-        select.appendChild(option(n.id, `${label}  (${n.id})`));
-    }
-    select.value = node;
+    const name = html('input');
+    name.type = 'text';
+    name.spellcheck = false;
+    name.placeholder = 'clock name';
+    name.setAttribute('list', CHOICES_ID);
+    name.value = node;
 
     const input = html('input');
     input.type = 'number';
     input.step = 'any';
     input.min = '0';
-    input.value = String(mhz);
+    input.value = String(currentMHz(node));
+    name.onchange = () => {
+        if (nodeById(name.value.trim())) {
+            input.value = String(currentMHz(name.value.trim()));
+        }
+    };
 
     const remove = button('×', onRemove);
     remove.title = 'Remove';
 
-    element.append(select, input, html('span', 'unit', 'MHz'), remove);
-    const read = (): Target => ({ node: select.value, freq: Number(input.value) * 1e6 });
+    element.append(name, input, html('span', 'unit', 'MHz'), remove);
+    const read = (): Target => ({ node: name.value.trim(), freq: Number(input.value) * 1e6 });
     return { element, read };
 }
 
 function applySolution(solution: Solution): void {
-    app.state = { ...chip().default_state, ...solution.state };
-    syncControls();
-    evaluate();
-    stateChanged();
+    const merged = { ...chip().default_state, ...solution.state };
+    applyStateWithHighlight(
+        merged,
+        solution.changes.map((c) => c.id),
+    );
     closeModal();
 
     const count = solution.changes.length;
@@ -117,11 +154,7 @@ function showSolutions(result: SolveResult, box: HTMLElement, message: HTMLEleme
 
 /** Settings the user can pin so that the search leaves them alone. */
 function pinList(): { element: HTMLElement; checked(): string[] } {
-    const adjustable = chip().nodes.filter(
-        (n) =>
-            n.type === 'mux' ||
-            ((n.type === 'divider' || n.type === 'multiplier') && (n.values || n.range)),
-    );
+    const adjustable = chip().nodes.filter(isAdjustable);
 
     const pins = html('div', 'pins');
     const boxes = adjustable.map((n) => {
@@ -142,7 +175,11 @@ function pinList(): { element: HTMLElement; checked(): string[] } {
 }
 
 function fillDialog(body: HTMLElement): void {
-    const choices = (chip().summary || []).map((id) => nodeById(id)!).filter(Boolean);
+    const choices = targetChoices();
+    const allowed = new Set(choices.map((n) => n.id));
+    const list = html('datalist');
+    list.id = CHOICES_ID;
+    list.append(...choices.map((n) => option(n.id, n.label.replace(/\s*\/$/, ''))));
     const currentMHz = (id: string): number => MHz(app.result?.freq[id] || 0);
 
     const rowBox = html('div');
@@ -151,7 +188,7 @@ function fillDialog(body: HTMLElement): void {
     const rows = new Set<TargetRow>();
 
     const addRow = (node: ClockNode): void => {
-        const row: TargetRow = targetRow(choices, node.id, currentMHz(node.id), () => {
+        const row: TargetRow = targetRow(node.id, currentMHz, () => {
             rows.delete(row);
             row.element.remove();
         });
@@ -159,7 +196,7 @@ function fillDialog(body: HTMLElement): void {
         rowBox.appendChild(row.element);
     };
     if (choices.length) {
-        addRow(choices[0]);
+        addRow(choices.find((n) => n.id === app.selected) ?? choices[0]);
     }
 
     const add = button('Add target', () => {
@@ -175,6 +212,12 @@ function fillDialog(body: HTMLElement): void {
         const targets = [...rows].map((r) => r.read());
         if (!targets.length || targets.some((t) => !(t.freq > 0))) {
             message.textContent = 'Enter a positive frequency for every target.';
+            message.className = 'msg bad';
+            return;
+        }
+        const unknown = targets.find((t) => !allowed.has(t.node));
+        if (unknown) {
+            message.textContent = `"${unknown.node}" cannot be a target: pick a clock from the list (PLLs and sources are not changed).`;
             message.className = 'msg bad';
             return;
         }
@@ -200,7 +243,7 @@ function fillDialog(body: HTMLElement): void {
 
     const actions = html('div', 'acts');
     actions.append(add, button('Close', closeModal), solve);
-    body.append(rowBox, pins.element, actions, message, results);
+    body.append(list, rowBox, pins.element, actions, message, results);
 }
 
 export function initSolver(): void {

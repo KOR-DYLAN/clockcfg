@@ -8,15 +8,21 @@ import { initLayoutEditing } from './layout-edit.js';
 import { loadChip } from './loader.js';
 import { initModal } from './modal.js';
 import { guardDirty, initProjects } from './projects.js';
+import { initPresets } from './presets.js';
 import { initSolver } from './solver-dialog.js';
 import { app } from './store.js';
+import { initTree } from './tree-dialog.js';
+import { initZoom } from './zoom.js';
 
 async function start(): Promise<void> {
     initModal();
     initDetail();
     initProjects();
+    initPresets(guardDirty);
     initSolver();
+    initTree();
     initLayoutEditing();
+    initZoom();
 
     const chips = await api<string[]>('chips');
     const selector = byId<HTMLSelectElement>('chipSel');
