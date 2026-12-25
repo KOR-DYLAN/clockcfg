@@ -7,7 +7,7 @@ import { evaluate } from '../lib/clock-model';
 import { solve, BadRequest } from '../lib/solver';
 import type { SolveResult, State } from '../shared/types';
 
-const chip = loadChip(path.join(ROOT, 'chips'), 'stm32f407');
+const chip = loadChip(path.join(ROOT, 'src/test/fixtures'), 'model-chip');
 
 const target = (node: string, freq: number) => ({ node, freq });
 

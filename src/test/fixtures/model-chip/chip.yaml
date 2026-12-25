@@ -1,0 +1,19 @@
+# STM32F407: chip wide information and the list of sheets.
+# Each sheet (subsystem) is a file of its own; default node positions are in layout.xml.
+
+chip: STM32F407
+title: STM32F407 Clock Tree (VDD 2.7-3.6V)
+
+flash:
+    node: HCLK
+    step: 30000000
+summary: [SYSCLK, HCLK, PCLK1, PCLK2, TIM_APB1, TIM_APB2, PLLQ, VCO]
+
+sheets:
+    - id: pll
+      title: Source & PLL
+      file: pll.yaml
+
+    - id: bus
+      title: System & Bus
+      file: bus.yaml

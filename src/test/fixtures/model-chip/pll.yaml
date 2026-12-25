@@ -1,0 +1,106 @@
+# Sheet "Source & PLL": oscillators and the main PLL.
+# Frequencies are in Hz. See document/clock-model.md for the format.
+# Quote bit patterns and addresses: unquoted, YAML reads them as numbers.
+
+nodes:
+    - id: HSI
+      label: HSI RC
+      type: source
+      freq: 16000000
+
+    - id: HSE
+      label: HSE OSC
+      type: source
+      freq: 8000000
+      range: [4000000, 26000000]
+      unit: Hz
+
+    - id: PLLSRC
+      label: PLL Source Mux
+      type: mux
+      inputs: [HSI, HSE]
+      default: HSE
+
+    - id: PLLM
+      label: /M
+      type: divider
+      in: PLLSRC
+      default: 8
+      range: [2, 63]
+      limit:
+          min: 1000000
+          max: 2000000
+
+    - id: VCO
+      label: '*N (VCO)'
+      type: multiplier
+      in: PLLM
+      default: 336
+      range: [50, 432]
+      limit:
+          min: 100000000
+          max: 432000000
+
+    - id: PLLP
+      label: /P
+      type: divider
+      in: VCO
+      default: 2
+      values: [2, 4, 6, 8]
+      limit:
+          max: 168000000
+
+    - id: PLLQ
+      label: /Q (USB/SDIO)
+      type: divider
+      in: VCO
+      default: 7
+      range: [2, 15]
+      limit:
+          max: 48000000
+
+registers:
+    # f(VCO) = source / PLLM * PLLN, f(PLLP) = VCO / P, f(PLLQ) = VCO / Q
+    - id: RCC_PLLCFGR
+      name: RCC_PLLCFGR (PLL configuration)
+      address: '0x40023804'
+      reset: '0x24003010'
+      fields:
+          - name: PLLM
+            bits: [5, 0]
+            node: PLLM
+          - name: PLLN
+            bits: [14, 6]
+            node: VCO
+          # P = 2, 4, 6, 8 is stored as 0..3
+          - name: PLLP
+            bits: [17, 16]
+            node: PLLP
+            map:
+                - match: '00'
+                  value: 2
+                - match: '01'
+                  value: 4
+                - match: '10'
+                  value: 6
+                - match: '11'
+                  value: 8
+          - name: PLLSRC
+            bits: [22, 22]
+            node: PLLSRC
+            map:
+                - match: '0'
+                  value: HSI
+                - match: '1'
+                  value: HSE
+          - name: PLLQ
+            bits: [27, 24]
+            node: PLLQ
+
+# the nodes of one PLL, drawn in a named box on the diagram
+plls:
+    - id: PLL
+      label: Main PLL
+      m: PLLM
+      n: VCO
+      outputs: [PLLP, PLLQ]

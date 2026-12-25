@@ -386,6 +386,13 @@ export function evaluate(chip: Chip, state: State): EvalResult {
             case 'multiplier':
                 return evalNode(node.in!) * setting(node, 'default');
 
+            // the set output rate while the reference runs; 0 Hz means the PLL is off
+            case 'pll': {
+                const input = evalNode(node.in!);
+                const rate = setting(node, 'default');
+                return input > 0 && rate > 0 ? rate : 0;
+            }
+
             case 'out':
                 return evalNode(node.in!);
 

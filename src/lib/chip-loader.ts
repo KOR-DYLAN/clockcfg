@@ -1,14 +1,14 @@
 /*
  * Loads a chip description that is split over several files:
  *   chips/<name>/chip.yaml     chip, title, driver, flash, summary, sheets[{id,title,file}]
- *   chips/<name>/<file>.yaml   one sheet (subsystem): nodes, registers, plls
+ *   chips/<name>/<file>.yaml   one sheet (subsystem): nodes, registers, plls, groups
  *   chips/<name>/layout.xml    default node positions
  * The files are merged into one document. Errors name the file that has the problem.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseDocument } from 'yaml';
-import type { Chip, ClockNode, Pll, Register } from '../shared/types';
+import type { Chip, ClockNode, NodeGroup, Pll, Register } from '../shared/types';
 import { parseLayout } from './layout-xml';
 
 export class ChipNotFound extends Error {}
@@ -16,7 +16,16 @@ export class ChipNotFound extends Error {}
 export const validName = (s: unknown): s is string =>
     typeof s === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(s);
 
-const NODE_TYPES = new Set(['source', 'mux', 'divider', 'multiplier', 'out', 'mulcond', 'gate']);
+const NODE_TYPES = new Set([
+    'source',
+    'mux',
+    'divider',
+    'multiplier',
+    'out',
+    'mulcond',
+    'gate',
+    'pll',
+]);
 
 /* The documents are untrusted data until they have been checked. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -88,6 +97,9 @@ function validateNodes(chip: Chip, nodeFiles: NodeFiles, name: string): void {
         }
         if (n.port !== undefined && typeof n.port !== 'boolean') {
             fail(where, context + "'port' must be true or false");
+        }
+        if (n.hw !== undefined && !isString(n.hw)) {
+            fail(where, context + "'hw' must be a string");
         }
         if (n.type === 'mux') {
             if (!Array.isArray(n.inputs) || !n.inputs.length) {
@@ -236,6 +248,41 @@ function validatePlls(
     }
 }
 
+/** Frames drawn around nodes of the sheet the group is written in. */
+function validateGroups(
+    groups: Json[],
+    nodeFiles: NodeFiles,
+    file: string,
+    seen: Set<string>,
+    where: string,
+): void {
+    for (const group of groups) {
+        if (!isObject(group) || !isString(group.id)) {
+            fail(where, "group without a string 'id'");
+        }
+        onlyKeys(group, ['id', 'label', 'nodes'], where);
+        const context = `group '${group.id}': `;
+        if (seen.has(group.id)) {
+            fail(where, context + 'duplicate group id');
+        }
+        seen.add(group.id);
+        if (group.label !== undefined && !isString(group.label)) {
+            fail(where, context + "'label' must be a string");
+        }
+        if (!Array.isArray(group.nodes) || !group.nodes.length) {
+            fail(where, context + "'nodes' must be a non-empty array");
+        }
+        for (const id of group.nodes) {
+            if (!nodeFiles.has(id as string)) {
+                fail(where, context + 'unknown node ' + JSON.stringify(id));
+            }
+            if (nodeFiles.get(id as string) !== file) {
+                fail(where, `${context}node '${id}' is on another sheet`);
+            }
+        }
+    }
+}
+
 /* ---- loading -------------------------------------------------------------------------------- */
 
 /** Reads and checks chip.yaml; the returned chip has no nodes yet. */
@@ -245,7 +292,20 @@ function readMeta(dir: string, name: string): { chip: Chip; sheets: Json[] } {
     if (!isObject(meta)) {
         fail(where, 'must be an object');
     }
-    onlyKeys(meta, ['chip', 'title', 'driver', 'flash', 'summary', 'sheets'], where);
+    onlyKeys(
+        meta,
+        [
+            'chip',
+            'title',
+            'driver',
+            'flash',
+            'summary',
+            'sheets',
+            'state_version',
+            'defaults_preset',
+        ],
+        where,
+    );
 
     if (!isString(need(meta, 'chip', where))) {
         fail(where, "'chip' must be a string");
@@ -256,12 +316,25 @@ function readMeta(dir: string, name: string): { chip: Chip; sheets: Json[] } {
     }
 
     const chip = { chip: meta.chip } as Json;
-    for (const key of ['title', 'driver', 'flash', 'summary']) {
+    if (meta.state_version !== undefined) {
+        if (typeof meta.state_version !== 'number' || !Number.isInteger(meta.state_version)) {
+            fail(where, "'state_version' must be an integer");
+        }
+        chip.state_version = meta.state_version;
+    }
+    for (const key of ['title', 'driver', 'flash', 'summary', 'defaults_preset']) {
         if (meta[key] !== undefined) {
             chip[key] = meta[key];
         }
     }
-    Object.assign(chip, { sheets: [], nodes: [], registers: [], plls: [], layout: {} });
+    Object.assign(chip, {
+        sheets: [],
+        nodes: [],
+        registers: [],
+        plls: [],
+        groups: [],
+        layout: {},
+    });
 
     if (chip.driver !== undefined && !validName(chip.driver)) {
         fail(where, "'driver' must be a name made of letters, digits, _ and -");
@@ -310,6 +383,7 @@ export function loadChip(root: string, name: string): Chip {
     const registerIds = new Set<string>();
     const registerLists: [string, Register[]][] = [];
     const pllLists: [string, Pll[]][] = [];
+    const groupLists: [string, string, Json[]][] = [];
 
     for (const sheet of sheets) {
         if (!isObject(sheet)) {
@@ -344,7 +418,7 @@ export function loadChip(root: string, name: string): Chip {
         if (!isObject(doc)) {
             fail(where, 'must be an object');
         }
-        onlyKeys(doc, ['nodes', 'registers', 'plls'], where);
+        onlyKeys(doc, ['nodes', 'registers', 'plls', 'groups'], where);
 
         const nodes = need(doc, 'nodes', where);
         if (!Array.isArray(nodes)) {
@@ -388,6 +462,14 @@ export function loadChip(root: string, name: string): Chip {
             chip.plls.push(...(doc.plls as Pll[]));
             pllLists.push([where, doc.plls as Pll[]]);
         }
+
+        if (doc.groups !== undefined) {
+            if (!Array.isArray(doc.groups)) {
+                fail(where, "'groups' must be an array");
+            }
+            chip.groups.push(...(doc.groups as NodeGroup[]));
+            groupLists.push([where, file, doc.groups as Json[]]);
+        }
     }
 
     // Registers may refer to nodes of any sheet, so they are checked once all files are read.
@@ -400,6 +482,10 @@ export function loadChip(root: string, name: string): Chip {
     const pllIds = new Set<string>();
     for (const [where, plls] of pllLists) {
         validatePlls(chip, plls, nodeFiles, pllIds, where);
+    }
+    const groupIds = new Set<string>();
+    for (const [where, file, groups] of groupLists) {
+        validateGroups(groups, nodeFiles, file, groupIds, where);
     }
     readLayout(dir, name, chip, nodeFiles);
     return chip;
