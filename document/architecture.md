@@ -8,7 +8,7 @@
  │  SVG 다이어그램, 입력 │ preload│ main.ts    │        │  ├ clock-model.ts      │
  └───────────────────────┘        └────────────┘        │  ├ solver.ts           │
                                                         │  ├ chip-loader.ts      │── chips/
-                                                        │  └ driver.ts ─ addon ──┼── clkdrv_<칩셋>.so
+                                                        │  └ driver.ts ─ addon ──┼── libclk_sim_<칩셋>.so
                                                         └────────────────────────┘── projects/, layouts/
 ```
 
@@ -21,7 +21,7 @@
 | 평가기 | `src/lib/clock-model.ts` | 칩 정의와 상태로 주파수·오류·레지스터를 계산. I/O 없음 |
 | 솔버 | `src/lib/solver.ts` | 목표 주파수를 만족하는 설정 탐색([solver.md](solver.md)) |
 | 칩 로더 | `src/lib/chip-loader.ts` | `chips/<칩>/`의 YAML을 합치고 검증, 파일이 바뀌면 다시 읽음 |
-| 드라이버 호스트 | `src/lib/driver.ts`, `native/clkdrv_addon.c` | 공유 라이브러리 로드와 호출([driver-api.md](driver-api.md)). 애드온은 함수 표를 그대로 노출만 함 |
+| 드라이버 호스트 | `src/lib/driver.ts`, `src/lib/clk-sim.ts`, `native/clk_sim_addon.c` | clk_sim 라이브러리 로드와 호출([driver-api.md](driver-api.md)). 애드온은 함수 표와 프로세스 전역 lock만 노출함 |
 | 백엔드 | `src/lib/backend.ts` | 요청 → 응답([api.md](api.md)), 프로젝트·레이아웃 파일 |
 | 앱 | `src/main/` | 창, IPC, 백엔드 worker |
 | 화면 | `renderer/` | 다이어그램과 패널 |
@@ -44,11 +44,11 @@
 
 - `npm run build:ts`: `tsc`로 main·백엔드·테스트는 CommonJS(`dist/node/`), 화면은 ES 모듈(`dist/web/`)로 컴파일합니다.
 - `npm run build:addon`: node-gyp로 `native/`를 빌드합니다. Node-API라서 Node와 Electron에서 같은 바이너리를 씁니다.
-- `npm run build:drivers`: CMake로 `drivers/`의 칩셋 드라이버를 `build/drivers/`에 만듭니다.
+- 칩셋 드라이버(clk_sim 라이브러리)는 빌드하지 않고 `prebuilt/lib/<platform>-<arch>/`의 파일을 씁니다.
 
 ## 현재 한계
 
 - RCC 초기화 코드 생성이 없습니다.
-- 칩 정의는 STM32F407 하나입니다.
-- 설치 파일(패키징)이 없습니다. 패키징할 때는 `.node`와 드라이버를 asar 밖에 두어야 합니다(`app.asar.unpacked`).
+- 칩 정의는 STM32F407 하나입니다. 이 칩의 clk_sim 라이브러리는 없어 내장 평가기로 계산합니다.
+- 설치 파일(패키징)이 없습니다. 패키징할 때는 `.node`와 `prebuilt/lib/`을 asar 밖에 두어야 합니다(`app.asar.unpacked`).
 - macOS와 Windows는 아직 실행 검증을 하지 않았습니다.
