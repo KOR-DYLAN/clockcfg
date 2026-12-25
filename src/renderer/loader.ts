@@ -9,7 +9,9 @@ import { build, renderTabs } from './diagram.js';
 import { byId, setStatus } from './dom.js';
 import { loadLayout } from './layout-edit.js';
 import { renderProjectName, restoreSettings } from './projects.js';
+import { syncPresetSelector } from './presets.js';
 import { app, sheets } from './store.js';
+import { openSheetView } from './zoom.js';
 
 /** `preset` opens a project; without it the last session is restored. */
 export async function loadChip(name: string, preset?: Project): Promise<void> {
@@ -25,8 +27,10 @@ export async function loadChip(name: string, preset?: Project): Promise<void> {
     app.sheet = sheets()[0].id;
 
     await restoreSettings(preset);
+    syncPresetSelector();
     renderTabs();
     build();
+    openSheetView();
     renderProjectName();
     evaluate();
 

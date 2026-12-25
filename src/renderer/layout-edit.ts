@@ -4,9 +4,10 @@
 import type { Layout } from '../shared/types';
 import { api, ApiError } from './api.js';
 import { paint } from './controller.js';
-import { build, layoutAll } from './diagram.js';
+import { build, layoutSoon } from './diagram.js';
 import { byId, isTyping, setStatus, svgRoot } from './dom.js';
 import { app, chip } from './store.js';
+import { toDiagram } from './zoom.js';
 
 const GRID = 10;
 
@@ -62,10 +63,8 @@ export async function loadLayout(): Promise<string> {
 
 /* ---- dragging nodes ------------------------------------------------------------------------- */
 
-function canvasPoint(event: PointerEvent): { x: number; y: number } {
-    const bounds = svgRoot().getBoundingClientRect();
-    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
-}
+const canvasPoint = (event: PointerEvent): { x: number; y: number } =>
+    toDiagram(event.clientX, event.clientY);
 
 function snap(value: number): number {
     const snapping = byId<HTMLInputElement>('snapChk').checked;
@@ -93,7 +92,7 @@ export function dragStart(event: PointerEvent, id: string, group: SVGGElement): 
             y: Math.max(0, snap(point.y - grab.y)),
         };
         moved = true;
-        layoutAll();
+        layoutSoon();
     };
     group.onpointerup = group.onpointercancel = () => {
         group.onpointermove = group.onpointerup = group.onpointercancel = null;

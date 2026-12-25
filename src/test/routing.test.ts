@@ -41,3 +41,14 @@ test('different clocks in one column get their own lanes', () => {
 test('a single wire bends in the middle', () => {
     assert.equal(routeAll([wire('A', 0, 0, 100, 40)]).paths[0], 'M0,0 H50 V40 H100');
 });
+
+test('pll stack wire runs from bottom center to top center', () => {
+    const conn: Connection = {
+        net: 'pll0>pll0_div',
+        from: { x: 381, y: 590 },
+        to: { x: 381, y: 622 },
+        bottom: 700,
+        pllStack: true,
+    };
+    assert.equal(routeAll([conn]).paths[0], 'M381,590 V622');
+});

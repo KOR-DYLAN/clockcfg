@@ -181,7 +181,7 @@ function buildValues(node: ClockNode): HTMLDListElement {
         line(list, 'Max clock', limit.max !== undefined ? formatHz(limit.max) : '\u2014');
         usage = line(list, 'Usage', '');
     }
-    if (node.range && node.type !== 'source') {
+    if (node.range && node.type !== 'source' && node.type !== 'pll') {
         line(list, 'Value range', `${node.range[0]} \u2013 ${node.range[1]}`);
     }
     const status = line(list, 'Status', '');
