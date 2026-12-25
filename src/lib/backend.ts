@@ -6,9 +6,11 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type {
     Chip,
+    ChipPresetInfo,
     ChipResponse,
     EvalResult,
     Layout,
+    PresetApplyResult,
     Project,
     ProjectInfo,
     RateResult,
@@ -18,8 +20,10 @@ import type {
     State,
 } from '../shared/types';
 import { ChipNotFound, ChipStore, validName } from './chip-loader';
+import { listChipPresets, loadPresetMeta, presetPath } from './sim-defaults';
 import { decodeRegister, defaultState, evaluate, normalizeState } from './clock-model';
 import { DriverStore, driverRate, evaluateWithDriver, OpenResult } from './driver';
+import { stateChanges } from '../shared/state-diff';
 import { parseLayout, serializeLayout } from './layout-xml';
 import { BadRequest, solve } from './solver';
 
@@ -67,6 +71,8 @@ interface ProjectFile {
     format: 'clockcfg-project';
     version: number;
     chip: string;
+    /** Chip.state_version when saved; an older autosave is replaced by the chip defaults. */
+    state_version?: number;
     project?: unknown;
     state: unknown;
 }
@@ -91,6 +97,7 @@ export function createBackend(config: BackendConfig): Request {
     const drivers = new DriverStore(config.driverDir, config.addonPath);
     const layoutDir = path.join(config.dataDir, 'layouts');
     const projectDir = path.join(config.dataDir, 'projects');
+    const defaultsRoot = path.dirname(config.chipsDir);
 
     const projectFile = (name: string): string => path.join(projectDir, name + '.json');
     const autosaveFile = (chip: string): string => projectFile('_autosave_' + chip);
@@ -131,16 +138,45 @@ export function createBackend(config: BackendConfig): Request {
 
     /* ---- chips and evaluation --------------------------------------------------------------- */
 
+    const presetCatalog = (chip: Chip): ChipPresetInfo[] => {
+        const chipset = (chip.driver ?? chip.chip).toLowerCase();
+        return listChipPresets(defaultsRoot, chipset).map((id) => {
+            const meta = loadPresetMeta(presetPath(defaultsRoot, chipset, id));
+            return { id, title: meta?.title };
+        });
+    };
+
     const chipResponse = (name: string): ChipResponse => {
         const chip = getChip(name);
         const { session, why } = openSession(chip);
         return {
             ...chip,
             default_state: defaultState(chip),
+            presets: presetCatalog(chip),
             engine: session
                 ? { kind: 'driver', driver: session.name }
                 : { kind: 'model', warning: why || '' },
         };
+    };
+
+    const postPreset = (body: Body): PresetApplyResult => {
+        if (!isObject(body) || typeof body.chip !== 'string' || typeof body.preset !== 'string') {
+            fail(400, 'bad request');
+        }
+        const chip = getChip(body.chip as string);
+        const preset = (body.preset as string).trim();
+        const catalog = presetCatalog(chip);
+        if (!catalog.some((p) => p.id === preset)) {
+            fail(404, `unknown preset '${preset}'`);
+        }
+        const base =
+            body.state === undefined ? defaultState(chip) : normalizeState(chip, body.state).state;
+        const { session, why } = openSession(chip);
+        if (!session) {
+            fail(400, why || 'preset needs the chipset simulator');
+        }
+        const state = session.presetState(chip, defaultsRoot, preset);
+        return { preset, state, changes: stateChanges(base, state) };
     };
 
     const postEvaluate = (body: Body): EvalResult => {
@@ -277,7 +313,32 @@ export function createBackend(config: BackendConfig): Request {
         if (doc.version !== 1) {
             fail(400, 'unsupported project version');
         }
-        const { state, warnings } = normalizeState(getChip(doc.chip), doc.state);
+        const chip = getChip(doc.chip);
+        const need = chip.state_version ?? 0;
+        const have = typeof doc.state_version === 'number' ? doc.state_version : 0;
+        const stale = have < need;
+        // a session nobody saved is not worth more than the new defaults; it also must not stay
+        // tied to its project, or the next Save would write the defaults over that project
+        if (stale && file === autosaveFile(doc.chip)) {
+            return {
+                name,
+                chip: doc.chip,
+                state: defaultState(chip),
+                warnings: [
+                    {
+                        id: '',
+                        msg: `settings version ${have} is older than the chip (${need}); chip defaults used`,
+                    },
+                ],
+            };
+        }
+        const { state, warnings } = normalizeState(chip, doc.state);
+        if (stale) {
+            warnings.unshift({
+                id: '',
+                msg: `saved for version ${have} of the chip settings (now ${need}); saved values kept, new settings use the chip defaults`,
+            });
+        }
         return {
             name,
             chip: doc.chip,
@@ -296,8 +357,15 @@ export function createBackend(config: BackendConfig): Request {
         if (!isObject(body) || !isObject(body.state)) {
             fail(400, 'state must be an object');
         }
-        const { state, warnings } = normalizeState(getChip(chipName), body.state);
-        const doc: ProjectFile = { format: 'clockcfg-project', version: 1, chip: chipName, state };
+        const chip = getChip(chipName);
+        const { state, warnings } = normalizeState(chip, body.state);
+        const doc: ProjectFile = {
+            format: 'clockcfg-project',
+            version: 1,
+            chip: chipName,
+            state,
+            ...(chip.state_version !== undefined && { state_version: chip.state_version }),
+        };
         if (autosave && isProjectName(body.project as string)) {
             doc.project = body.project;
         }
@@ -364,6 +432,7 @@ export function createBackend(config: BackendConfig): Request {
         'POST decode': (_, body) => postDecode(body),
         'POST solve': (_, body) => postSolve(body),
         'POST rate': (_, body) => postRate(body),
+        'POST preset': (_, body) => postPreset(body),
 
         'GET projects': listProjects,
         'GET project': named((name) => openProject(projectFile(name), name), isProjectName),

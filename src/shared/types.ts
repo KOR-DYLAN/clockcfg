@@ -130,9 +130,22 @@ export interface Chip {
 
 export type EngineInfo = { kind: 'driver'; driver: string } | { kind: 'model'; warning: string };
 
+export interface ChipPresetInfo {
+    id: string;
+    title?: string;
+}
+
 export interface ChipResponse extends Chip {
     default_state: State;
     engine: EngineInfo;
+    /** Default presets under `chips/defaults/<driver>/` (runtime selection). */
+    presets: ChipPresetInfo[];
+}
+
+export interface PresetApplyResult {
+    preset: string;
+    state: State;
+    changes: Change[];
 }
 
 /** A message attached to a node (empty id: not about one node). */
