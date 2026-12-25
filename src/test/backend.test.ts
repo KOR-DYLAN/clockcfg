@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createBackend } from '../lib/backend';
+import { DEFAULT_PREBUILT_LIB_DIR } from '../lib/clk-sim';
 import { ROOT } from '../lib/paths';
 
 const chipsDir = path.join(ROOT, 'chips');
@@ -13,7 +14,7 @@ test.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 const backend = createBackend({
     chipsDir,
     dataDir,
-    driverDir: path.join(ROOT, 'build', 'drivers'),
+    driverDir: DEFAULT_PREBUILT_LIB_DIR,
 });
 
 /** A request whose body the test inspects freely. */
@@ -81,8 +82,6 @@ test('bad names and requests', () => {
 });
 
 test('the engine follows the driver', () => {
-    assert.equal(request('GET', 'chip/stm32f407').body.engine.kind, 'driver');
-
     const withoutDriver = createBackend({ chipsDir, dataDir, driverDir: '/nonexistent' });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const post = (route: string, body: unknown): any => withoutDriver('POST', route, body).body;

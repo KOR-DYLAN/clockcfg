@@ -5,9 +5,8 @@
   "description": "Clock tree configuration tool",
   "main": "dist/node/main/main.js",
   "scripts": {
-    "build": "npm run build:addon && npm run build:drivers && npm run build:ts",
+    "build": "npm run build:addon && npm run build:ts",
     "build:addon": "node-gyp rebuild --directory native",
-    "build:drivers": "cmake -S . -B build && cmake --build build --config Release",
     "build:ts": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.node.json && tsc -p tsconfig.renderer.json",
     "start": "npm run build:ts && electron .",
     "test": "npm run build:ts && node --test dist/node/test/*.test.js",

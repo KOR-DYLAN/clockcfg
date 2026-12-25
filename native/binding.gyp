@@ -1,10 +1,10 @@
 {
   "targets": [
     {
-      "target_name": "clkdrv_addon",
-      "sources": ["clkdrv_addon.c"],
-      "include_dirs": ["../include"],
-      "conditions": [["OS=='linux'", { "libraries": ["-ldl"] }]]
+      "target_name": "clk_sim_addon",
+      "sources": ["clk_sim_addon.c"],
+      "include_dirs": ["../prebuilt/include"],
+      "conditions": [["OS=='linux'", { "libraries": ["-ldl", "-lpthread"] }]]
     }
   ]
 }

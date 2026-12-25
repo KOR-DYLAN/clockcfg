@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { app, BrowserWindow, dialog, ipcMain, IpcMainInvokeEvent, Menu } from 'electron';
 import { BackendConfig, createBackend } from '../lib/backend';
+import { DEFAULT_PREBUILT_LIB_DIR } from '../lib/clk-sim';
 import { ROOT } from '../lib/paths';
 import type { Response } from '../shared/types';
 
@@ -20,8 +21,8 @@ function config(): BackendConfig {
     return {
         chipsDir: path.join(ROOT, 'chips'),
         dataDir,
-        driverDir: process.env.CLOCKCFG_DRIVERS || unpacked(path.join(ROOT, 'build', 'drivers')),
-        addonPath: unpacked(path.join(ROOT, 'native', 'build', 'Release', 'clkdrv_addon.node')),
+        driverDir: process.env.CLOCKCFG_DRIVERS || unpacked(DEFAULT_PREBUILT_LIB_DIR),
+        addonPath: unpacked(path.join(ROOT, 'native', 'build', 'Release', 'clk_sim_addon.node')),
     };
 }
 
