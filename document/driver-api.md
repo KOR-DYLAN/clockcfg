@@ -1,67 +1,101 @@
-# 칩셋 드라이버 API
+# 칩셋 드라이버 (clk_sim)
 
-칩셋별 동작(rate 계산, mux/div/PLL/gate 설정)은 **공유 라이브러리**로 분리할 수 있습니다. clockcfg는 이 라이브러리를 Node-API 애드온(`native/clkdrv_addon.c`, `dlopen`/`LoadLibrary`)으로 불러 쓰기만 하고, 칩 YAML은 구조(노드, 연결, 배치, 한계값)만 담당합니다. 드라이버가 없는 칩은 내장 평가기로 동작합니다.
+칩셋별 동작(rate 계산, mux/div/PLL/gate 설정)은 **clk_sim 시뮬레이터 라이브러리**가 맡습니다. clockcfg는 이 라이브러리를 Node-API 애드온(`native/clk_sim_addon.c`, `dlopen`/`LoadLibrary`)으로 불러 쓰기만 하고, 칩 YAML은 구조(노드, 연결, 배치, 한계값)를 담당합니다. `driver`가 없는 칩 정의는 내장 평가기로 동작합니다.
 
-헤더: [`include/clkdrv/clkdrv.h`](../include/clkdrv/clkdrv.h) (C99, C++에서도 그대로 include 가능). 예제 구현: [`drivers/stm32f407/clkdrv_stm32f407.c`](../drivers/stm32f407/clkdrv_stm32f407.c).
+헤더: [`prebuilt/include/clk_sim.h`](../prebuilt/include/clk_sim.h). 라이브러리와 헤더는 시뮬레이터 빌드 결과를 복사한 것이며, 이 저장소에서는 빌드하지 않습니다.
 
 ## 구성
 
-- 파일 이름: `clkdrv_<이름>.so` / `.dylib` / `.dll` (`<이름>`은 `chips/<칩>/chip.yaml`의 `"driver"` 값).
-- 찾는 위치: `build/drivers/` (환경 변수 `CLOCKCFG_DRIVERS`로 변경). 빌드는 `npm run build:drivers`.
-- 드라이버는 `const clkdrv_ops *clkdrv_get_ops(void)` 하나만 export합니다. 나머지는 모두 `clkdrv_ops` 함수 표에 들어 있습니다.
-- `abi_version`이 헤더의 `CLKDRV_ABI_VERSION`과 다르면 거부합니다.
+- 파일 이름: `libclk_sim_<target>.so` / `.dylib`, Windows는 `clk_sim_<target>.dll` (`<target>`은 `chips/<칩>/chip.yaml`의 `driver` 값).
+- 찾는 위치: `prebuilt/lib/<platform>-<arch>/` (Node의 `process.platform`-`process.arch`. 예: `linux-x64`, `linux-arm64`, `win32-x64`. 환경 변수 `CLOCKCFG_DRIVERS`로 변경).
+- 라이브러리는 `clk_sim_<target>_get_api` 하나를 export하고, 나머지 함수는 모두 `clk_sim_api_t` 함수 표에 들어 있습니다.
+- 라이브러리 파일과 함수 이름의 접두어(`clk_sim`)가 다르면 `prebuilt/lib/prefix` 파일에 적습니다.
+- `abi_version`이 헤더의 `CLK_SIM_ABI_VERSION`과 다르면 거부합니다.
+- 라이브러리는 설정을 계속 기억하고, mux 변경 결과가 직전 주파수에 따라 달라집니다(현재 주파수를 유지하려다 분주 범위를 넘으면 `ERR`). 그래서 평가, rate 설정, 프리셋 적용은 매번 `reset()`(`init()` + 모든 SFR을 0으로)에서 시작합니다. `init()`만으로는 레지스터가 초기화되지 않습니다.
+- 세션은 target별로 하나이며 앱이 끝날 때까지 유지합니다.
+- 로드 실패(파일 없음, 애드온 미빌드, ABI 불일치 등)는 앱을 멈추지 않고 `driver_warning`으로 보고한 뒤 내장 평가기로 계산합니다.
 
-## 연산
+## 사용하는 연산
 
-| 요구 기능 | 함수 | 설명 |
+노드는 이름으로 찾은 `uint32` id로 가리킵니다(`find_node`). 반환값은 `CLK_SIM_OK`(0) 또는 음수 상태 코드이고, 화면에는 라이브러리의 `status_string`이 그대로 표시됩니다.
+
+| 기능 | 함수 | 용도 |
 |---|---|---|
-| set-rate | `set_rate(ctx, id, hz)` | 가장 가까운 설정으로 맞춘다. 루트 오실레이터면 그 주파수 자체를 바꾼다 |
-| get-rate | `get_rate(ctx, id, &hz)` | 현재 설정에서의 주파수 |
-| determine-rate | `determine_rate(ctx, id, &req)` | 상태를 바꾸지 않고 도달 가능한 가장 가까운 rate를 `req->rate`에 돌려준다. `min_rate`/`max_rate`(0이면 제한 없음) 밖이면 `ERANGE` |
-| gate enable / disable | `gate_enable`, `gate_disable` | 클럭 게이트 |
-| set / get mux | `set_mux(ctx, id, parent)`, `get_mux(ctx, id, buf, size)` | 부모 노드 id 문자열 |
-| set / get div | `set_div(ctx, id, div)`, `get_div` | PLL에 속하지 않은 분주기 |
-| set / get pll | `set_pll(ctx, id, &cfg)`, `get_pll` | M, N, frac, 출력 분주기 묶음 |
-
-구현하지 않는 연산은 NULL로 두면 `ENOTSUP`으로 취급됩니다. 반환값은 `CLKDRV_OK`(0) 또는 음수 `CLKDRV_E*`입니다. 선택 사항인 `last_error(ctx)`는 사람이 읽을 사유를 돌려주며 UI에 그대로 표시됩니다.
+| get-rate | `get_rate` | 모든 노드의 주파수 |
+| set-rate | `set_rate` | 외부 클럭(EXTERNAL), PLL 출력, `POST rate`의 commit |
+| determine-rate | `determine_rate` | 상태를 바꾸지 않고 도달 가능한 rate (`POST rate`, commit 없음) |
+| enable | `set_enable`, `get_enable` | PLL 켜기/끄기, gate |
+| mux | `set_parent`, `get_parent` | 입력 선택 |
+| div | `div_set_value`, `div_get_value` | 분주기. 칩 YAML 값은 분주비(raw + 1)이고 라이브러리에는 raw를 씁니다 |
 
 ## 규칙
 
-- **id**는 칩 YAML의 노드 id와 같습니다. PLL은 `plls` 항목의 id(예: `"PLL"`)로 가리킵니다.
-- `set_*`는 **자기 인자만 검증**하고 어떤 순서로 불러도 됩니다. 노드 한계(min/max clock)는 clockcfg가 칩 정의에서 검사합니다.
-- PLL 소속 노드(M, N, P, Q)는 `set_div`가 아니라 `set_pll`로만 바꿉니다.
-- context는 `create`로 만들며 서로 독립입니다. clockcfg는 요청마다 새로 만듭니다(상태 없음).
-- 드라이버가 요청과 다른 값을 쓰면(반올림 등) 화면의 Summary 아래에 note로 보입니다.
+- **노드 id**는 라이브러리의 노드 이름과 같습니다. 칩 YAML 노드에 `hw`가 있으면 설정은 `hw` 노드에 씁니다(아래 복합 mux).
+- 라이브러리는 프로세스당 클럭 트리 하나를 전역으로 가지며, 요청 사이에 설정이 남습니다. 그래서 요청마다 모든 설정을 다시 넣고, 이미 원하는 값인 설정은 쓰지 않습니다(동작하지 않는 입력을 가리키는 mux는 같은 입력을 다시 선택해도 거부됩니다).
+- Electron main 스레드와 백엔드 worker가 같은 라이브러리를 공유하므로, 적용부터 읽기까지는 애드온의 프로세스 전역 lock(`ClkSimSession.exclusive`) 안에서 실행합니다.
+- 노드 한계(min/max clock)는 clockcfg가 칩 정의에서 검사합니다.
+- 라이브러리가 요청과 다른 값을 쓰면(반올림, 거부 등) 화면의 Summary 아래에 note로 보입니다. 예: `"the simulator uses "pll0_div" instead of "pll0""`.
 
-## 칩 YAML과의 연결
+## 노드 종류 대응
 
-```yaml
-# chip.yaml
-driver: stm32f407
+| clk_sim 종류 | 칩 YAML 노드 | 값 |
+|---|---|---|
+| FIXED | `source` | 고정 주파수 |
+| EXTERNAL | `source` + `range` | 주파수(Hz), `set_rate`로 넣음 |
+| PLL | `pll` | 출력 주파수(Hz). 0이면 꺼짐 |
+| MUX | `mux` | 선택한 입력 노드 id |
+| DIV | `divider` | 분주비(raw + 1) |
+| GATE | `gate` | `true`/`false` |
+| 이름 있는 OTHER | `out` (부모가 없으면 `source`) | - |
 
-# 시트 파일: PLL 그룹 (set_pll/get_pll 한 번에 대응하는 노드 묶음)
-plls:
-    - id: PLL
-      label: Main PLL
-      m: PLLM
-      n: VCO
-      outputs: [PLLP, PLLQ]
-```
+이름이 없는 OTHER 노드는 칩 정의에 넣지 않습니다.
 
-`gate` 노드는 `true`/`false` 상태를 가지고, 꺼지면 0 Hz입니다.
+**복합 mux**: clk_sim의 mux 노드 중에는 입력 선택과 함께 자기 분주기와 enable을 가지는 것이 있고, `set_parent`가 그 분주기도 바꿉니다. 칩 정의에서는 설정마다 노드 하나로 나누어 한 세트로 씁니다.
+
+| 노드 | 종류 | `hw` | 주파수 |
+|---|---|---|---|
+| `<이름>_sel` | mux | `<이름>` | 선택한 입력의 주파수 |
+| `<이름>_div` | divider (입력 `<이름>_sel`) | `<이름>` | 라이브러리의 `get_rate(<이름>)` |
+| `<이름>` | gate (입력 `<이름>_div`) | - | `get_rate(<이름>)`, 꺼져 있으면 0 Hz |
+
+- enable이 없고 분주기만 있으면 `<이름>_sel`과 `<이름>`(divider) 두 노드, 둘 다 없으면 `<이름>`(mux) 하나입니다.
+- 다른 노드는 `<이름>`을 입력으로 쓰므로 세트의 출력은 항상 gate 뒤입니다. rate 요청은 `<이름>`에 해야 하고, `set_rate`는 clock을 켜지 않습니다.
+- 라이브러리의 `get_rate`는 enable과 관계없이 주파수를 돌려줍니다. 화면은 내장 모델과 같게, 꺼진 gate와 그 뒤의 노드를 0 Hz로 보여 줍니다(기존 GATE 노드도 같음).
+- 한 세트는 화면에서 얇은 상자로 묶여 붙어 그려지고, 시트를 나눌 때도 갈라지지 않습니다. Tree 창에서는 한 줄(`sel`, `div`, `enabled/disabled`)로 보입니다.
 
 ## 적용 순서
 
-`evaluateWithDriver`(`src/lib/driver.ts`)는 상태를 드라이버에 넣을 때 오실레이터 → PLL → mux → 분주기 → gate 순으로 호출하고, 모든 노드에 `get_rate`를 부른 뒤 같은 결과 조립 코드(`evaluateFromRates`)를 통과시킵니다. 따라서 오류, 레지스터, flash wait state 표시는 내장 평가기 모드와 동일합니다.
+`evaluateWithDriver`(`src/lib/driver.ts`)는 상태를 라이브러리에 넣을 때 다음 순서로 호출합니다.
 
-## 새 칩셋 드라이버 만들기
+1. `range`가 있는 source(외부 클럭): `set_rate`
+2. PLL: `set_enable`(값 > 0), 켜는 경우 `set_rate`. enable 제어가 없는 PLL의 `NODE`/`NOTSUP`은 무시
+3. mux: `set_parent` (mux가 입력 노드의 분주기를 바꿀 수 있어 분주기보다 먼저)
+4. 분주기: `div_set_value`
+5. 거부된 mux가 있으면 한 번 더 `set_parent`, 이어서 분주기를 다시 적용
+6. gate: `set_enable`
 
-1. `drivers/stm32f407/`을 복사하고 노드 id와 모델을 칩에 맞게 바꿉니다.
-2. `CMakeLists.txt`에 `add_clkdrv(<이름> drivers/<이름>/clkdrv_<이름>.c)`를 추가합니다.
-3. `chip.yaml`에 `"driver": "<이름>"`을 적습니다.
-4. `src/test/driver.test.ts`처럼 내장 평가기와 무작위 상태로 비교하면 모델 불일치를 쉽게 찾을 수 있습니다.
+그 뒤 설정을 다시 읽어(`readBack`) 요청과 비교하고, 모든 노드에 `get_rate`를 부른 뒤 같은 결과 조립 코드(`evaluateFromRates`)를 통과시킵니다. 따라서 오류, 레지스터 표시는 내장 평가기 모드와 동일합니다.
+
+## 새 칩셋 추가하기
+
+1. 시뮬레이터에서 빌드한 `libclk_sim_<target>.so`를 `prebuilt/lib/<platform>-<arch>/`에 넣습니다(아래 참고). ABI가 바뀌었다면 `prebuilt/include/clk_sim.h`도 함께 교체합니다.
+2. `chips/<target>/`에 칩 정의를 만들고 `chip.yaml`에 `driver: <target>`을 적습니다([clock-model.md](clock-model.md)).
+3. 기본 상태를 평가해 오류와 note가 없는지 확인합니다.
+
+## 라이브러리 빌드와 교체
+
+라이브러리는 빌드한 머신의 플랫폼에서만 열립니다. 쓰려는 플랫폼에서 빌드해 해당 폴더에 복사합니다. 아래의 `SIM_DIST`는 시뮬레이터 빌드 결과 디렉터리입니다.
+
+```
+dir=prebuilt/lib/$(node -p 'process.platform + "-" + process.arch')
+mkdir -p "$dir" && cp "$SIM_DIST"/lib/* "$dir"/
+```
 
 ## 앱 동작
 
 - `evaluate`, `solve`: 드라이버가 있으면 그것으로 계산·검증(`engine:"driver"`), 없거나 로드에 실패하면 내장 평가기(`engine:"model"`, `driver_warning`에 이유).
 - `POST rate`: 노드 하나의 rate를 determine/set. 드라이버가 없으면 솔버를 목표 1개로 사용.
+
+## 알려진 한계
+
+- EXTERNAL 노드의 입력 범위 `[0, 2 GHz]`는 라이브러리에서 읽은 값이 아니라 정한 값입니다.

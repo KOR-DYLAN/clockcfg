@@ -18,7 +18,7 @@ chips/stm32f407/
 ### chip.yaml
 
 ```yaml
-chip: STM32F407
+chip: MyChip
 title: 화면 제목
 flash: # flash wait state 규칙
     node: HCLK
@@ -40,7 +40,8 @@ sheets: # 시트 = 파일 하나
 ```yaml
 nodes: [] # 이 서브시스템의 클럭 트리 (필수)
 registers: [] # 선택: 레지스터와 비트필드 (아래 참고)
-plls: [] # 선택: PLL 그룹 (driver-api.md)
+plls: [] # 선택: PLL 그룹 (다이어그램의 이름 붙은 상자)
+groups: [] # 선택: 노드 그룹 (다이어그램의 이름 붙은 상자, 아래 참고)
 ```
 
 - 노드에는 `sheet`를 쓰지 않습니다. 파일이 속한 시트가 자동으로 붙습니다(쓰면 오류).
@@ -83,6 +84,7 @@ plls: [] # 선택: PLL 그룹 (driver-api.md)
 | `range` | 사용자가 입력하는 **값**의 `[min, max]` |
 | `values` | 사용자가 고를 수 있는 값의 목록 (이 목록에 없으면 오류) |
 | `default` | 기본 값 (mux는 입력 id 문자열, 나머지는 숫자) |
+| `hw` | 선택: 칩셋 드라이버에서 이 노드의 설정을 가진 노드 이름 (기본: `id`). 드라이버의 한 노드를 칩 정의에서 여러 노드(selector, divider, gate)로 나눌 때 씀([driver-api.md](driver-api.md)). 같은 `hw`를 가진 노드와 id가 `hw`인 노드는 화면에서 한 세트로 묶이고 Tree 창에서 한 줄이 됨 |
 
 ### 노드 종류
 
@@ -92,6 +94,8 @@ plls: [] # 선택: PLL 그룹 (driver-api.md)
 | `mux` | 선택된 입력의 주파수 | `inputs`: 입력 노드 id 목록, `default`: 선택 |
 | `divider` | 입력 ÷ 값 | `in`, `default`, `range` 또는 `values` |
 | `multiplier` | 입력 × 값 | `in`, `default`, `range` 또는 `values` |
+| `pll` | 입력이 0보다 크면 값(출력 주파수, Hz), 아니면 0. 값 0은 꺼짐 | `in`, `default`, 선택: `range` |
+| `gate` | 켜지면 입력과 동일, 꺼지면 0 (아래 참고) | `in`, `default` |
 | `out` | 입력과 동일 | `in` |
 | `mulcond` | 참조한 분주 값이 1이 아니면 입력 × `factor`, 1이면 입력 그대로 | `in`, `factor_from`(참조 노드 id), `factor`(기본 2) |
 
@@ -195,7 +199,7 @@ registers:
 npm test
 ```
 
-로더는 `src/test/loader.test.ts`가 검증합니다. 실제 F407이 두 시트로 합쳐지는지, 시트 사이의 참조가 되는지, 위 검증 항목마다 일부러 깨뜨린 칩에서 파일 이름이 들어간 메시지가 나오는지, 캐시가 파일 변경 때 다시 읽는지를 봅니다.
+로더는 `src/test/loader.test.ts`가 검증합니다. 실제 F407이 두 시트로 합쳐지는지, 저장소의 칩 목록, 시트 사이의 참조가 되는지, 위 검증 항목마다 일부러 깨뜨린 칩에서 파일 이름이 들어간 메시지가 나오는지, 캐시가 파일 변경 때 다시 읽는지를 봅니다.
 
 ## 알려진 한계
 
@@ -208,7 +212,9 @@ npm test
 ## gate 노드, `plls`, `driver`
 
 - `gate`: 입력 `in` 하나를 가지며 상태는 `true`/`false`입니다. 꺼지면 0 Hz이고 한계값 검사 대상에서 제외됩니다. 레지스터 필드에서는 map 인코딩(`"0": false, "1": true`)을 씁니다. 솔버는 게이트를 바꾸지 않습니다.
-- `plls`(시트 파일): 드라이버의 `set_pll`/`get_pll`이 한 번에 다루는 노드 묶음 `{id, label, m(divider), n(multiplier), outputs(divider 1~8개)}`. id는 노드 id와 겹치면 안 됩니다.
-- `driver`(`chip.yaml`): 사용할 칩셋 드라이버 이름. 자세한 내용은 [driver-api.md](driver-api.md).
+- `plls`(시트 파일): PLL 하나를 이루는 노드 묶음 `{id, label, m(divider), n(multiplier), outputs(divider 1~8개)}`. 다이어그램에서 이름 붙은 점선 상자로 묶입니다. id는 노드 id와 겹치면 안 됩니다.
+- `groups`(시트 파일): 화면에서 하나의 상자로 묶을 노드 목록 `{id, label(선택), nodes}`. 동작에는 영향이 없습니다. `nodes`는 비어 있으면 안 되고 같은 시트 파일의 노드만 쓸 수 있으며, 그룹 id는 칩 전체에서 유일해야 합니다.
+- `pll` 노드: PLL 하나를 출력 주파수 하나로 나타냅니다. 칩셋 드라이버가 M/N 등 내부 값을 정하는 칩(clk_sim 칩)에서 씁니다. 내장 평가기와 솔버는 값을 그대로 출력으로 씁니다.
+- `driver`(`chip.yaml`): 사용할 칩셋 드라이버(clk_sim target) 이름. 자세한 내용은 [driver-api.md](driver-api.md).
 
 노드의 `"port": true|false`는 이 클럭을 쓰는 곳에 선 대신 이름표를 그릴지 정합니다(기본: source만 `true`).

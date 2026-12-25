@@ -2,7 +2,7 @@
 
 화면은 `window.clk.request(method, route, body)`로 `src/lib/backend.ts`를 호출합니다(Electron IPC). 응답은 `{ status, body }`이고, 오류는 `body.error`와 4xx/5xx 상태입니다. 네트워크 포트는 열지 않습니다.
 
-`evaluate`의 응답에는 `engine`(`"driver"` 또는 `"json"`), 드라이버 사용 시 `driver`와 `notes`(드라이버가 요청과 다른 값을 쓴 경우), 드라이버를 못 불렀을 때 `driver_warning`이 추가됩니다. 자세한 내용은 [driver-api.md](driver-api.md)를 보세요.
+`evaluate`의 응답에는 `engine`(`"driver"` 또는 `"model"`), 드라이버 사용 시 `driver`와 `notes`(드라이버가 요청과 다른 값을 쓴 경우), 드라이버를 못 불렀을 때 `driver_warning`이 추가됩니다. 자세한 내용은 [driver-api.md](driver-api.md)를 보세요.
 
 ## 요청
 
@@ -14,6 +14,7 @@
 | POST | `decode` | 레지스터 값을 노드 값 변경으로 변환 |
 | POST | `solve` | 목표 주파수를 만족하는 설정을 탐색 |
 | POST | `rate` | 노드 하나의 rate를 determine(`commit:false`) 또는 set(`commit:true`). 요청 `{chip, node, rate(Hz), state?, commit?}`, 응답 `{engine, ok, rate, state?, error?}` |
+| POST | `preset` | `chips/defaults/<driver>/<preset>/`를 라이브러리에 적용한 UI 상태. 요청 `{chip, preset, state?}`, 응답 `{preset, state, changes}` (`changes`는 이전 `state` 대비) |
 | GET | `projects` | 저장된 프로젝트 목록 (`name`, `chip`, `modified`). 자동 저장 파일은 제외 |
 | GET | `project/<name>` | 프로젝트를 열어 칩 정의에 맞게 정규화한 상태를 반환 |
 | PUT | `project/<name>` | 프로젝트 저장 |
@@ -75,6 +76,7 @@ GET project/my-board
 - 파일은 `projects/<name>.json`이고 형식은 `{ "format": "clockcfg-project", "version": 1, "chip": ..., "state": {...} }`입니다. 사람이 읽고 git으로 공유할 수 있습니다.
 - 저장과 열기 모두 코어의 `normalize_state`를 거칩니다. 기본값에서 시작해 유효한 값만 덮어쓰고, 모르는 노드는 버리고, 타입이 틀린 값(mux에 없는 선택, 숫자가 아닌 값)은 기본값으로 되돌리며 `warnings`에 알립니다. 범위를 벗어난 값은 사용자가 직접 입력한 것과 같으므로 그대로 유지하고 평가 단계에서 오류로 표시합니다.
 - 칩 정의가 바뀌어 노드가 늘거나 줄어도 오래된 프로젝트가 열립니다. 없는 칩이면 `404`, 프로젝트 파일 형식이 아니면 `400`입니다.
+- 칩의 `state_version`보다 오래된 **프로젝트**는 저장된 값을 유지하고 `warnings`로 알립니다. 오래된 **자동 저장**은 칩 기본값으로 바뀌고 프로젝트와의 연결도 끊깁니다(그대로 저장해 프로젝트를 덮어쓰지 않도록).
 - 이름은 `[A-Za-z0-9_-]` 64자 이하이고 `_`로 시작할 수 없습니다. `_`로 시작하는 이름은 자동 저장용으로 예약되어 있습니다.
 - **자동 저장**은 `projects/_autosave_<chip>.json`에 같은 형식으로 쓰고, 현재 열려 있는 프로젝트 이름(`project`)도 함께 기록합니다. 프로젝트 목록에는 나타나지 않습니다.
 
