@@ -1,362 +1,425 @@
 /*
- * Host side of the chipset driver interface (include/clkdrv/clkdrv.h): loads a driver library
- * through the native addon and turns the node settings of a chip into driver calls.
+ * Host side of the chipset simulator (prebuilt/include/clk_sim.h): turns the node settings of a
+ * chip into clk_sim calls and reads the rates back.
+ *
+ * Mapping between a chip description and a clk_sim library (see document/driver-api.md):
+ *   source with range  external clock     set_rate(hz)
+ *   pll                PLL                set_enable + set_rate(hz); 0 Hz turns it off
+ *   mux                mux                set_parent(input)
+ *   divider            divider            div_set_value(value - 1)
+ *   gate               gate               set_enable(on)
+ * A node with `hw` holds a setting of that simulator node instead of its own id: a simulator
+ * mux that also divides or gates is drawn as a selector (`<clock>_sel`), a divider
+ * (`<clock>_div`, or `<clock>` without a gate) and a gate (`<clock>`).
  */
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import type { Chip, ClockNode, EvalResult, Issue, Pll, State, Value } from '../shared/types';
+import type { Chip, ClockNode, EvalResult, Issue, State, Value } from '../shared/types';
+import { applyChipPresetDefaults, type GenLike } from './sim-defaults';
 import { evaluateFromRates, normalizeState } from './clock-model';
-import { ROOT } from './paths';
+import {
+    CLK_SIM_NODE,
+    CLK_SIM_NOTSUP,
+    CLK_SIM_OK,
+    ClkSimSession,
+    ClkSimStore,
+    DEFAULT_CLK_SIM_ADDON,
+} from './clk-sim';
 import { BadRequest } from './solver';
 
-const OK = 0;
-const EINVAL = -1;
+export { DEFAULT_CLK_SIM_ADDON as DEFAULT_ADDON };
 
-const STATUS: Record<number, string> = {
-    0: 'OK',
-    [-1]: 'EINVAL (invalid argument)',
-    [-2]: 'ENOENT (unknown clock)',
-    [-3]: 'ENOTSUP (not supported for this clock)',
-    [-4]: 'ERANGE (out of range)',
-    [-5]: 'ENOMEM (out of memory or buffer too small)',
-    [-6]: 'EIO (driver error)',
-};
+/** clk_sim stores the raw divider field: the clock is divided by field + 1. */
+const DIV_OFFSET = 1;
 
-export const EXT =
-    process.platform === 'win32' ? '.dll' : process.platform === 'darwin' ? '.dylib' : '.so';
-
-export const DEFAULT_ADDON = path.join(ROOT, 'native', 'build', 'Release', 'clkdrv_addon.node');
-
-export interface PllConfig {
-    m: number;
-    n: number;
-    frac: number;
-    fracDiv: number;
-    outDiv: number[];
-}
-
-export interface RateRequest {
-    rate: number;
-    min: number;
-    max: number;
-}
-
-/** Every driver operation returns [status, value]. */
-export type Result<T> = [status: number, value: T];
-
-/** A loaded driver library, as the addon reports it. */
-interface Library {
-    handle: unknown;
-    abi: number;
-    expected: number;
-    name: string;
-}
-
-/** Functions exported by native/clkdrv_addon.c. */
-interface Addon {
-    load(file: string): Library;
-    create(handle: unknown): Result<unknown>;
-    lastError(ctx: unknown): string;
-    setRate(ctx: unknown, id: string, hz: number): Result<null>;
-    getRate(ctx: unknown, id: string): Result<number>;
-    determineRate(ctx: unknown, id: string, request: RateRequest): Result<number>;
-    gateEnable(ctx: unknown, id: string): Result<null>;
-    gateDisable(ctx: unknown, id: string): Result<null>;
-    setMux(ctx: unknown, id: string, parent: string): Result<null>;
-    getMux(ctx: unknown, id: string): Result<string>;
-    setDiv(ctx: unknown, id: string, div: number): Result<null>;
-    getDiv(ctx: unknown, id: string): Result<number>;
-    setPll(ctx: unknown, id: string, config: PllConfig): Result<null>;
-    getPll(ctx: unknown, id: string): Result<PllConfig>;
-}
-
-/** One driver context. */
-export class DriverSession {
-    readonly name: string;
-    private readonly ctx: unknown;
-
-    constructor(
-        private readonly addon: Addon,
-        library: Library,
-    ) {
-        const [status, ctx] = addon.create(library.handle);
-        if (status !== OK) {
-            const reason = STATUS[status] || status;
-            throw new Error(`${library.name}: create() failed: ${reason}`);
-        }
-        this.ctx = ctx;
-        this.name = library.name;
-    }
-
-    setRate(id: string, hz: number) {
-        return this.addon.setRate(this.ctx, id, hz);
-    }
-
-    getRate(id: string) {
-        return this.addon.getRate(this.ctx, id);
-    }
-
-    determineRate(id: string, request: RateRequest) {
-        return this.addon.determineRate(this.ctx, id, request);
-    }
-
-    gateEnable(id: string) {
-        return this.addon.gateEnable(this.ctx, id);
-    }
-
-    gateDisable(id: string) {
-        return this.addon.gateDisable(this.ctx, id);
-    }
-
-    setMux(id: string, parent: string) {
-        return this.addon.setMux(this.ctx, id, parent);
-    }
-
-    getMux(id: string) {
-        return this.addon.getMux(this.ctx, id);
-    }
-
-    setDiv(id: string, div: number) {
-        return this.addon.setDiv(this.ctx, id, div);
-    }
-
-    getDiv(id: string) {
-        return this.addon.getDiv(this.ctx, id);
-    }
-
-    setPll(id: string, config: PllConfig) {
-        return this.addon.setPll(this.ctx, id, config);
-    }
-
-    getPll(id: string) {
-        return this.addon.getPll(this.ctx, id);
-    }
-
-    /** Status text, followed by the driver's own explanation if it gave one. */
-    describe(status: number): string {
-        const detail = this.addon.lastError(this.ctx);
-        return (STATUS[status] || 'unknown status') + (detail ? ': ' + detail : '');
-    }
-}
-
-/** Either a session, or the reason why there is none. */
+/** A simulator session for one chip, or the reason why there is none. */
 export type OpenResult =
     { session: DriverSession; why?: undefined } | { session?: undefined; why: string };
 
-/** Finds driver libraries (clkdrv_<name>.so / .dylib / .dll) in one directory. */
-export class DriverStore {
-    private readonly libraries = new Map<string, Library>();
-    private addon: Addon | null = null;
+/** One loaded clk_sim library, addressed by the node ids of a chip description. */
+export class DriverSession {
+    readonly name: string;
 
-    constructor(
-        private readonly dir: string,
-        private readonly addonPath: string = DEFAULT_ADDON,
-    ) {}
+    constructor(private readonly sim: ClkSimSession) {
+        this.name = sim.chipsetName;
+    }
+
+    exclusive<T>(body: () => T): T {
+        return this.sim.exclusive(body);
+    }
+
+    /** Reset the library session to its power-on state. */
+    reset(): void {
+        this.sim.reset();
+    }
+
+    /** Status text of the library, e.g. "RANGE". */
+    describe(status: number): string {
+        return this.sim.statusString(status) || `status ${status}`;
+    }
+
+    private id(name: string): number {
+        const id = this.sim.idOf(name);
+        if (id === undefined) {
+            throw new DriverError(`the simulator has no node '${name}'`);
+        }
+        return id;
+    }
+
+    nameOf(id: number): string | undefined {
+        const [status, info] = this.sim.getNodeInfo(id);
+        return status === CLK_SIM_OK && info.name ? info.name : undefined;
+    }
+
+    has(name: string): boolean {
+        return this.sim.idOf(name) !== undefined;
+    }
+
+    getRate(name: string): [number, number] {
+        return this.sim.getRate(this.id(name));
+    }
+
+    setRate(name: string, hz: number): number {
+        return this.sim.setRate(this.id(name), hz)[0];
+    }
+
+    determineRate(name: string, hz: number): [number, number] {
+        const [status, response] = this.sim.determineRate(this.id(name), { rate: hz });
+        return [status, response.rate];
+    }
+
+    setEnable(name: string, on: boolean): number {
+        return this.sim.setEnable(this.id(name), on)[0];
+    }
+
+    getEnable(name: string): [number, boolean] {
+        return this.sim.getEnable(this.id(name));
+    }
+
+    setParent(name: string, parent: string): number {
+        return this.sim.setParent(this.id(name), this.id(parent))[0];
+    }
+
+    getParent(name: string): string | undefined {
+        const [status, parent] = this.sim.getParent(this.id(name));
+        return status === CLK_SIM_OK ? this.nameOf(parent) : undefined;
+    }
+
+    /** The input a clock runs from; `expected` decides between inputs of the same rate. */
+    getSource(name: string, expected: string): [number, string | undefined] {
+        const [status, parent] = this.sim.getSource(this.id(name), this.sim.idOf(expected));
+        return [status, status === CLK_SIM_OK ? this.nameOf(parent) : undefined];
+    }
+
+    setDiv(name: string, divisor: number): number {
+        return this.sim.divSetValue(this.id(name), divisor - DIV_OFFSET)[0];
+    }
+
+    getDiv(name: string): [number, number] {
+        const [status, raw] = this.sim.divGetValue(this.id(name));
+        return [status, raw + DIV_OFFSET];
+    }
+
+    /**
+     * Build the UI state of a chip default preset (same path as chipgen, without rewriting YAML).
+     */
+    presetState(chip: Chip, defaultsRoot: string, preset: string): State {
+        return this.exclusive(() => {
+            const scratch: GenLike[] = chip.nodes.map((n) => ({
+                id: n.id,
+                type: n.type,
+                hw: n.hw,
+                freq: n.freq,
+                default: n.default,
+                range: n.range,
+                summary_rate: n.summary_rate,
+            }));
+            const chipset = chip.driver ?? chip.chip;
+            applyChipPresetDefaults(this.sim, scratch, defaultsRoot, chipset, preset);
+            const raw: State = {};
+            for (const n of scratch) {
+                const node = chip.nodes.find((x) => x.id === n.id);
+                if (!node) {
+                    continue;
+                }
+                if (node.type === 'source' && n.freq !== undefined) {
+                    raw[n.id] = n.freq;
+                } else if (n.default !== undefined) {
+                    raw[n.id] = n.default;
+                }
+            }
+            return normalizeState(chip, raw).state;
+        });
+    }
+}
+
+class DriverError extends Error {}
+
+/** Opens the clk_sim library of a chip (libclk_sim_<driver>.so in one directory). */
+export class DriverStore {
+    private readonly store: ClkSimStore;
+
+    constructor(dir: string, addonPath: string = DEFAULT_CLK_SIM_ADDON) {
+        this.store = new ClkSimStore(dir, addonPath);
+    }
 
     fileFor(name: string): string {
-        return path.join(this.dir, `clkdrv_${name}${EXT}`);
+        return this.store.fileFor(name);
     }
 
     open(name: string): OpenResult {
-        try {
-            if (!this.libraries.has(name)) {
-                const why = this.load(name);
-                if (why) {
-                    return { why };
-                }
-            }
-            return { session: new DriverSession(this.addon!, this.libraries.get(name)!) };
-        } catch (e) {
-            return { why: (e as Error).message };
-        }
-    }
-
-    /** Loads the library of `name`; returns why it could not, or '' on success. */
-    private load(name: string): string {
-        const file = this.fileFor(name);
-        if (!fs.existsSync(file)) {
-            return `driver '${name}' not found (expected ${file})`;
-        }
-        if (!this.addon) {
-            try {
-                this.addon = require(this.addonPath) as Addon;
-            } catch (e) {
-                const error = e as NodeJS.ErrnoException;
-                return `driver addon not built (npm run build): ${error.code || error.message}`;
-            }
-        }
-
-        const base = path.basename(file);
-        let library: Library;
-        try {
-            library = this.addon.load(file);
-        } catch (e) {
-            return `${base}: cannot load (${(e as Error).message})`;
-        }
-        if (library.abi !== library.expected) {
-            const { abi, expected } = library;
-            return `${base}: built for driver ABI ${abi}, clockcfg uses ${expected}`;
-        }
-        this.libraries.set(name, library);
-        return '';
+        const { session, why } = this.store.open(name);
+        return session ? { session: new DriverSession(session) } : { why: why! };
     }
 }
 
-/* ---- chip description -> driver calls ------------------------------------------------------- */
+/* ---- chip description -> simulator calls ---------------------------------------------------- */
 
-interface Plan {
-    nodes: Map<string, ClockNode>;
-    plls: Pll[];
-    /** Nodes that are configured through set_pll(), not one by one. */
-    inPll: Set<string>;
-}
-
-function makePlan(chip: Chip): Plan {
-    const nodes = new Map(chip.nodes.map((n) => [n.id, n]));
-    const plls = chip.plls || [];
-    const inPll = new Set(plls.flatMap((pll) => [pll.m, pll.n, ...pll.outputs]));
-    return { nodes, plls, inPll };
-}
+/** The simulator node that holds the setting of `node`. */
+const hwOf = (node: ClockNode): string => node.hw ?? node.id;
 
 const asNumber = (v: Value | undefined, fallback: number): number =>
     typeof v === 'number' ? v : fallback;
 
 /**
- * Apply all settings to the session. A failure becomes an error on the node; "EINVAL" is left to
- * the generic check when the chip description already lists the allowed values.
- *
- * The order is oscillators, PLLs, muxes, dividers, gates. Drivers must not depend on it.
+ * Apply all settings from the power-on state. The library keeps its configuration between calls,
+ * and selecting a mux input depends on it (a clock tries to keep its rate, and fails if its
+ * divider cannot do that), so without the reset the result would depend on earlier settings.
+ * Order: external clocks and PLLs (a mux refuses an input that is not running; a PLL that is off
+ * runs at its default rate until the muxes are set), muxes (selecting an input may change the
+ * divider of that clock), dividers, the refused muxes once more followed by the dividers again,
+ * gates, and last the PLLs that are off.
  */
-function applyState(
-    chip: Chip,
-    plan: Plan,
-    session: DriverSession,
-    effective: State,
-    errors: Issue[],
-): void {
-    const report = (id: string, operation: string, status: number): void => {
-        const node = plan.nodes.get(id)!;
-        if (status === EINVAL && (node.values || node.range)) {
-            return;
-        }
-        errors.push({ id, msg: `driver ${operation}: ${session.describe(status)}` });
+function applyState(chip: Chip, session: DriverSession, effective: State, errors: Issue[]): void {
+    const report = (node: ClockNode, operation: string, status: number): void => {
+        errors.push({ id: node.id, msg: `simulator ${operation}: ${session.describe(status)}` });
     };
 
-    // oscillators
+    session.reset();
     for (const n of chip.nodes) {
-        if (n.type !== 'source' || !n.range || effective[n.id] === undefined) {
-            continue;
-        }
-        const hz = asNumber(effective[n.id], 0);
-        if (hz > 0) {
-            const [status] = session.setRate(n.id, Math.round(hz));
-            if (status !== OK) {
-                report(n.id, 'set_rate', status);
+        if (n.type === 'source' && n.range && effective[n.id] !== undefined) {
+            const status = session.setRate(hwOf(n), Math.round(asNumber(effective[n.id], 0)));
+            if (status !== CLK_SIM_OK) {
+                report(n, 'set_rate', status);
             }
         }
     }
 
-    // PLLs
-    for (const pll of plan.plls) {
-        const value = (id: string): number => Math.trunc(asNumber(effective[id], 0));
-        const [status] = session.setPll(pll.id, {
-            m: value(pll.m),
-            n: value(pll.n),
-            frac: 0,
-            fracDiv: 0,
-            outDiv: pll.outputs.map(value),
-        });
-        if (status !== OK) {
-            const msg = `driver set_pll(${pll.id}): ${session.describe(status)}`;
-            errors.push({ id: pll.m, msg });
+    const setPll = (n: ClockNode, hz: number): void => {
+        const enable = session.setEnable(hwOf(n), hz > 0);
+        // some PLLs have no enable control; they are only configured through set_rate
+        const noEnable = enable === CLK_SIM_NODE || enable === CLK_SIM_NOTSUP;
+        if (enable !== CLK_SIM_OK && !noEnable) {
+            report(n, 'set_enable', enable);
+        } else if (hz > 0) {
+            const status = session.setRate(hwOf(n), hz);
+            if (status !== CLK_SIM_OK) {
+                const summaryOnly =
+                    status === CLK_SIM_NODE &&
+                    n.summary_rate !== undefined &&
+                    Math.abs(hz - n.summary_rate) < 2;
+                if (!summaryOnly) {
+                    report(n, 'set_rate', status);
+                }
+            }
         }
+    };
+    const plls = chip.nodes.filter((n) => n.type === 'pll');
+    const wantedRate = (n: ClockNode): number => Math.round(asNumber(effective[n.id], 0));
+    const parked = plls.filter((n) => !(wantedRate(n) > 0) && asNumber(n.default, 0) > 0);
+    for (const n of plls) {
+        setPll(n, parked.includes(n) ? asNumber(n.default, 0) : wantedRate(n));
     }
 
-    // muxes
-    for (const n of chip.nodes) {
-        const selected = effective[n.id];
-        if (n.type !== 'mux' || typeof selected !== 'string') {
-            continue;
-        }
-        const [status] = session.setMux(n.id, selected);
-        if (status !== OK) {
-            report(n.id, 'set_mux', status);
-        }
-    }
+    const setMux = (n: ClockNode): number => {
+        const selected = effective[n.id] as string;
+        const status = session.setParent(hwOf(n), selected);
+        // refused because the input is not running, but selected already
+        return status !== CLK_SIM_OK && session.getParent(hwOf(n)) === selected
+            ? CLK_SIM_OK
+            : status;
+    };
+    const muxes = chip.nodes.filter((n) => n.type === 'mux' && typeof effective[n.id] === 'string');
+    const refused = muxes.filter((n) => setMux(n) !== CLK_SIM_OK);
 
-    // dividers
-    for (const n of chip.nodes) {
-        if (plan.inPll.has(n.id)) {
-            continue;
-        }
-        if (n.type === 'divider' && effective[n.id] !== undefined) {
+    const dividers = chip.nodes.filter(
+        (n) => n.type === 'divider' && effective[n.id] !== undefined,
+    );
+    const setDividers = (final: boolean): void => {
+        for (const n of dividers) {
             const div = asNumber(effective[n.id], 0);
-            if (!(div >= 1) || !Number.isInteger(div) || div > 0xffffffff) {
-                errors.push({ id: n.id, msg: 'divider value must be a positive integer' });
+            if (!(div >= 1) || !Number.isInteger(div) || div > 0x100000000) {
+                if (final) {
+                    errors.push({ id: n.id, msg: 'divider value must be a positive integer' });
+                }
                 continue;
             }
-            const [status] = session.setDiv(n.id, div);
-            if (status !== OK) {
-                report(n.id, 'set_div', status);
+            const [current, now] = session.getDiv(hwOf(n));
+            if (current === CLK_SIM_OK && now === div) {
+                continue;
             }
-        } else if (n.type === 'multiplier') {
-            errors.push({
-                id: n.id,
-                msg: "this multiplier has no driver operation; add it to a PLL group ('plls' in the chip description)",
-            });
-        }
-    }
-
-    // gates
-    for (const n of chip.nodes) {
-        if (n.type !== 'gate') {
-            continue;
-        }
-        const v = effective[n.id];
-        const on = typeof v === 'boolean' ? v : !!n.default;
-        const [status] = on ? session.gateEnable(n.id) : session.gateDisable(n.id);
-        if (status !== OK) {
-            report(n.id, on ? 'gate_enable' : 'gate_disable', status);
-        }
-    }
-}
-
-/** Read the settings back. Nodes the driver cannot report keep the value in `effective`. */
-function readBack(chip: Chip, plan: Plan, session: DriverSession, effective: State): State {
-    const out: State = { ...effective };
-    const take = (id: string, [status, value]: Result<Value>): void => {
-        if (status === OK) {
-            out[id] = value;
+            const status = session.setDiv(hwOf(n), div);
+            if (status !== CLK_SIM_OK && final) {
+                report(n, 'div_set_value', status);
+            }
         }
     };
+    setDividers(!refused.length);
 
-    for (const n of chip.nodes) {
-        if (n.type === 'mux') {
-            take(n.id, session.getMux(n.id));
-        } else if (n.type === 'divider' && !plan.inPll.has(n.id)) {
-            take(n.id, session.getDiv(n.id));
-        } else if (n.type === 'source' && n.range) {
-            take(n.id, session.getRate(n.id));
+    if (refused.length) {
+        for (const n of refused) {
+            const status = setMux(n);
+            if (status !== CLK_SIM_OK) {
+                report(n, 'set_parent', status);
+            }
         }
+        setDividers(true);
     }
 
-    for (const pll of plan.plls) {
-        const [status, config] = session.getPll(pll.id);
-        if (status !== OK) {
+    const gates = chip.nodes.filter((n) => n.type === 'gate');
+    const setGates = (): void => {
+        for (const n of gates) {
+            const v = effective[n.id];
+            const on = typeof v === 'boolean' ? v : !!n.default;
+            const status = session.setEnable(hwOf(n), on);
+            if (status !== CLK_SIM_OK) {
+                report(n, 'set_enable', status);
+            }
+        }
+    };
+    setGates();
+
+    // Composite clocks: library get_rate may stay 0 until parent is set again after div/gate.
+    for (const n of muxes) {
+        if (hwOf(n) === n.id) {
             continue;
         }
-        out[pll.m] = config.m;
-        out[pll.n] = config.n;
-        pll.outputs.forEach((id, i) => {
-            if (config.outDiv[i]) {
-                out[id] = config.outDiv[i];
+        const hw = hwOf(n);
+        const [, hz] = session.getRate(hw);
+        if (hz > 0) {
+            continue;
+        }
+        session.setParent(hw, effective[n.id] as string);
+    }
+    setGates();
+    parked.forEach((n) => setPll(n, 0));
+}
+
+/** Read the settings back. Nodes the simulator cannot report keep the value in `effective`. */
+function readBack(chip: Chip, session: DriverSession, effective: State): State {
+    const out: State = { ...effective };
+    for (const n of chip.nodes) {
+        const hw = hwOf(n);
+        if (n.type === 'mux') {
+            const [status, parent] = session.getSource(hw, effective[n.id] as string);
+            if (status === CLK_SIM_OK && parent && n.inputs!.includes(parent)) {
+                out[n.id] = parent;
             }
-        });
+        } else if (n.type === 'divider') {
+            const [status, div] = session.getDiv(hw);
+            if (status === CLK_SIM_OK) {
+                out[n.id] = div;
+            }
+        } else if (n.type === 'gate') {
+            const [status, on] = session.getEnable(hw);
+            if (status === CLK_SIM_OK) {
+                const want = typeof effective[n.id] === 'boolean' ? effective[n.id] : !!n.default;
+                const parent = n.in ? chip.nodes.find((x) => x.id === n.in) : undefined;
+                const muxOnly = want && !on && parent?.type === 'mux' && hwOf(parent) === n.id;
+                out[n.id] = muxOnly ? want : on;
+            }
+        } else if (n.type === 'pll') {
+            const [status, on] = session.getEnable(hw);
+            const [rateStatus, hz] = session.getRate(hw);
+            const want = Math.round(asNumber(effective[n.id], 0));
+            const summaryStandIn =
+                want > 0 &&
+                n.summary_rate !== undefined &&
+                Math.abs(want - n.summary_rate) < 2 &&
+                (!on || hz === 0);
+            if (summaryStandIn) {
+                out[n.id] = want;
+            } else if (status === CLK_SIM_OK && rateStatus === CLK_SIM_OK) {
+                out[n.id] = on ? hz : 0;
+            }
+        } else if (n.type === 'source' && n.range) {
+            const [status, hz] = session.getRate(hw);
+            if (status === CLK_SIM_OK) {
+                out[n.id] = hz;
+            }
+        }
     }
     return out;
 }
 
-/** The driver may round or change a value: tell the user. */
+/**
+ * Rates of all nodes. The selector of a simulator clock passes the rate of its selected input;
+ * its divider has the rate of the clock, which the library reports whether it is enabled or not.
+ */
+function readRates(
+    chip: Chip,
+    session: DriverSession,
+    state: State,
+    errors: Issue[],
+    maskGated = true,
+): Map<string, number> {
+    const freq = new Map<string, number>();
+    const selectors: ClockNode[] = [];
+    for (const n of chip.nodes) {
+        if (n.type === 'mux' && hwOf(n) !== n.id) {
+            selectors.push(n);
+            continue;
+        }
+        const [status, hz] = session.getRate(hwOf(n));
+        if (status !== CLK_SIM_OK) {
+            errors.push({ id: n.id, msg: 'simulator get_rate: ' + session.describe(status) });
+        }
+        let rate = status === CLK_SIM_OK ? hz : 0;
+        const pllWant = n.type === 'pll' ? Math.round(asNumber(state[n.id], 0)) : 0;
+        if (n.type === 'pll' && rate === 0 && pllWant > 0 && n.summary_rate) {
+            rate = n.summary_rate;
+        } else if (!maskGated && n.type === 'pll' && rate === 0 && n.summary_rate) {
+            rate = n.summary_rate;
+        }
+        freq.set(n.id, rate);
+    }
+    for (const n of selectors) {
+        freq.set(n.id, freq.get(state[n.id] as string) ?? 0);
+    }
+    if (maskGated) {
+        for (const id of gatedOff(chip, state)) {
+            freq.set(id, 0);
+        }
+    }
+    return freq;
+}
+
+/**
+ * Nodes behind a gate that is off. The library reports the rate of a clock whether it is enabled
+ * or not; the diagram shows 0 Hz, as the built-in model does.
+ */
+function gatedOff(chip: Chip, state: State): string[] {
+    const byId = new Map(chip.nodes.map((n) => [n.id, n]));
+    const off = new Map<string, boolean>();
+    const visit = (id: string): boolean => {
+        const known = off.get(id);
+        if (known !== undefined) {
+            return known;
+        }
+        off.set(id, false); // a loop of muxes ends here
+        const n = byId.get(id);
+        let result = false;
+        if (n?.type === 'gate' && state[n.id] === false) {
+            result = true;
+        } else if (n) {
+            const input = n.type === 'mux' ? (state[n.id] as string) : n.in;
+            result = input !== undefined && visit(input);
+        }
+        off.set(id, result);
+        return result;
+    };
+    return chip.nodes.filter((n) => visit(n.id)).map((n) => n.id);
+}
+
+/** The simulator may round or refuse a value: tell the user. */
 function differences(wanted: State, actual: State): Issue[] {
     const notes: Issue[] = [];
     const entries = Object.entries(wanted).sort(([a], [b]) => (a < b ? -1 : 1));
@@ -369,35 +432,45 @@ function differences(wanted: State, actual: State): Issue[] {
         if (typeof want === 'number' && typeof got === 'number' && Math.abs(want - got) < 1e-6) {
             continue;
         }
-        const msg = `the driver uses ${JSON.stringify(got)} instead of ${JSON.stringify(want)}`;
+        const msg = `the simulator uses ${JSON.stringify(got)} instead of ${JSON.stringify(want)}`;
         notes.push({ id, msg });
     }
     return notes;
 }
 
-/** Same result as evaluate(), but the rates come from the driver. */
-export function evaluateWithDriver(chip: Chip, session: DriverSession, state: unknown): EvalResult {
-    const plan = makePlan(chip);
-    const effective = normalizeState(chip, state).state;
-    const errors: Issue[] = [];
-    const freq = new Map<string, number>();
+/** Nodes of the chip description that the library does not know. */
+function unknownNodes(chip: Chip, session: DriverSession): Issue[] {
+    return chip.nodes
+        .filter((n) => !session.has(hwOf(n)))
+        .map((n) => ({ id: n.id, msg: `the simulator has no node '${hwOf(n)}'` }));
+}
 
-    applyState(chip, plan, session, effective, errors);
-    for (const n of chip.nodes) {
-        const [status, hz] = session.getRate(n.id);
-        if (status !== OK) {
-            errors.push({ id: n.id, msg: 'driver get_rate: ' + session.describe(status) });
-        }
-        freq.set(n.id, status === OK ? hz : 0);
+/** Same result as evaluate(), but the rates come from the simulator. */
+export function evaluateWithDriver(chip: Chip, session: DriverSession, state: unknown): EvalResult {
+    const effective = normalizeState(chip, state).state;
+    const missing = unknownNodes(chip, session);
+    if (missing.length) {
+        return {
+            ...evaluateFromRates(chip, effective, new Map(), missing),
+            engine: 'driver',
+            driver: session.name,
+        };
     }
 
-    const notes = differences(effective, readBack(chip, plan, session, effective));
-    return {
-        ...evaluateFromRates(chip, effective, freq, errors),
-        engine: 'driver',
-        driver: session.name,
-        notes,
-    };
+    return session.exclusive(() => {
+        const errors: Issue[] = [];
+        applyState(chip, session, effective, errors);
+        const actual = readBack(chip, session, effective);
+        const freq = readRates(chip, session, actual, errors);
+        const freqHw = readRates(chip, session, actual, [], false);
+        return {
+            ...evaluateFromRates(chip, effective, freq, errors),
+            freq_hw: Object.fromEntries(freqHw),
+            engine: 'driver',
+            driver: session.name,
+            notes: differences(effective, actual),
+        };
+    });
 }
 
 export interface DriverRate {
@@ -416,30 +489,38 @@ export function driverRate(
     rate: number,
     commit: boolean,
 ): DriverRate {
-    const plan = makePlan(chip);
-    if (!plan.nodes.has(node)) {
+    const target = chip.nodes.find((n) => n.id === node);
+    if (!target) {
         throw new BadRequest('unknown node: ' + node);
     }
-    const effective = normalizeState(chip, state).state;
-    applyState(chip, plan, session, effective, []);
-
     const failed = (error: string): DriverRate => ({ ok: false, rate: 0, error });
+    if (target.hw !== undefined && target.hw !== target.id) {
+        return failed(`set the rate on '${target.hw}' instead`);
+    }
+    const missing = unknownNodes(chip, session);
+    if (missing.length) {
+        return failed(missing[0].msg);
+    }
+    const effective = normalizeState(chip, state).state;
 
-    if (!commit) {
-        const [status, hz] = session.determineRate(node, { rate, min: 0, max: 0 });
-        if (status !== OK) {
-            return failed('determine_rate: ' + session.describe(status));
+    return session.exclusive(() => {
+        applyState(chip, session, effective, []);
+        if (!commit) {
+            const [status, hz] = session.determineRate(node, rate);
+            if (status !== CLK_SIM_OK) {
+                return failed('determine_rate: ' + session.describe(status));
+            }
+            return { ok: true, rate: hz };
         }
-        return { ok: true, rate: hz };
-    }
 
-    const [setStatus] = session.setRate(node, rate);
-    if (setStatus !== OK) {
-        return failed('set_rate: ' + session.describe(setStatus));
-    }
-    const [getStatus, hz] = session.getRate(node);
-    if (getStatus !== OK) {
-        return failed('get_rate failed after set_rate');
-    }
-    return { ok: true, rate: hz, state: readBack(chip, plan, session, effective) };
+        const setStatus = session.setRate(node, rate);
+        if (setStatus !== CLK_SIM_OK) {
+            return failed('set_rate: ' + session.describe(setStatus));
+        }
+        const [getStatus, hz] = session.getRate(node);
+        if (getStatus !== CLK_SIM_OK) {
+            return failed('get_rate failed after set_rate');
+        }
+        return { ok: true, rate: hz, state: readBack(chip, session, effective) };
+    });
 }
