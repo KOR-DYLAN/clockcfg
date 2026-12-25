@@ -6,7 +6,7 @@ import { decodeRegister, defaultState, evaluate, normalizeState } from '../lib/c
 import { ROOT } from '../lib/paths';
 import type { EvalResult, State } from '../shared/types';
 
-const chip = loadChip(path.join(ROOT, 'chips'), 'stm32f407');
+const chip = loadChip(path.join(ROOT, 'src/test/fixtures'), 'model-chip');
 const withDefaults = (changes: State = {}): State => ({ ...defaultState(chip), ...changes });
 const hasError = (r: EvalResult, id: string): boolean => r.errors.some((e) => e.id === id);
 const register = (r: EvalResult, id: string) => r.registers.find((x) => x.id === id)!;

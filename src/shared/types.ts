@@ -3,7 +3,8 @@
  * so both builds can import this file.
  */
 
-export type NodeType = 'source' | 'mux' | 'divider' | 'multiplier' | 'out' | 'mulcond' | 'gate';
+export type NodeType =
+    'source' | 'mux' | 'divider' | 'multiplier' | 'out' | 'mulcond' | 'gate' | 'pll';
 
 /** A setting of one node: a number, the selected mux input, or an on/off switch. */
 export type Value = number | string | boolean;
@@ -42,6 +43,13 @@ export interface ClockNode {
     /** mulcond: multiply by `factor` when this divider is not 1. */
     factor_from?: string;
     factor?: number;
+    /**
+     * Chipset driver node that holds this setting when it is not the node id: the input
+     * selector of a driver clock that also divides is drawn as a mux of its own.
+     */
+    hw?: string;
+    /** clk_summary rate when the PLL is off but the kernel still prints a configured rate. */
+    summary_rate?: number;
 }
 
 export interface FieldMapping {
@@ -77,6 +85,13 @@ export interface Pll {
     outputs: string[];
 }
 
+/** Nodes of one sheet drawn inside a named frame. */
+export interface NodeGroup {
+    id: string;
+    label?: string;
+    nodes: string[];
+}
+
 export interface Sheet {
     id: string;
     title: string;
@@ -94,6 +109,13 @@ export type Layout = Record<string, Position>;
 export interface Chip {
     chip: string;
     title?: string;
+    /**
+     * Saved projects with a lower `state_version` are reopened with chip defaults instead of
+     * their stored state (node set or defaults changed).
+     */
+    state_version?: number;
+    /** `chips/defaults/<driver>/<preset>/` used at chipgen (informational). */
+    defaults_preset?: string;
     driver?: string;
     flash?: { node: string; step: number };
     summary?: string[];
@@ -101,6 +123,7 @@ export interface Chip {
     nodes: ClockNode[];
     registers: Register[];
     plls: Pll[];
+    groups: NodeGroup[];
     /** Default node positions. */
     layout: Layout;
 }
@@ -151,6 +174,8 @@ export interface RegisterView {
 export interface EvalResult {
     /** Node id -> output clock in Hz. */
     freq: Record<string, number>;
+    /** Driver: library get_rate before gated-off masking (clk_summary style). */
+    freq_hw?: Record<string, number>;
     errors: Issue[];
     /** Set when the chip description itself cannot be evaluated. */
     fatal?: string;

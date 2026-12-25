@@ -34,7 +34,7 @@ interface CompiledNode {
     ins: number[];
     factorFrom: number;
     factor: number;
-    /** source: frequency. */
+    /** source, pll: frequency. */
     src: number;
     min?: number;
     max?: number;
@@ -145,6 +145,10 @@ function compile(chip: Chip, effective: State): Model {
                 node.factorFrom = indexOf(source.factor_from!);
                 node.factor = source.factor ?? 2;
             }
+            if (node.type === 'pll') {
+                const v = effective[node.id];
+                node.src = typeof v === 'number' ? v : Number(source.default ?? 0);
+            }
         }
         if (node.type === 'divider' || node.type === 'multiplier') {
             node.domain = domainOf(source.values, source.range);
@@ -233,6 +237,8 @@ class Search {
                 return values[node.factorFrom] !== 1 ? out[node.in] * node.factor : out[node.in];
             case 'gate':
                 return values[i] !== 0 ? out[node.in] : 0;
+            case 'pll':
+                return out[node.in] > 0 && node.src > 0 ? node.src : 0;
             default:
                 return out[node.in];
         }
@@ -593,8 +599,11 @@ export function solve(
     );
     tolerances.push(maxError);
 
-    /** Turn a candidate into a solution, or null if the evaluator rejects it. */
-    const toSolution = (candidate: Candidate): Solution | null => {
+    /**
+     * Turn a candidate into a solution, or null if the evaluator rejects it or gets another rate
+     * than the search did (the simulator may run a clock from another input than the one asked).
+     */
+    const toSolution = (candidate: Candidate, tolerance: number): Solution | null => {
         const state: State = { ...base };
         const changes: Solution['changes'] = [];
 
@@ -627,6 +636,12 @@ export function solve(
             error += e;
             return { node: id, target: target.freq, actual, error: e };
         });
+        // rates of the simulator are whole Hz
+        if (
+            reached.some((t) => Math.abs(t.actual - t.target) > Math.max(1, tolerance * t.target))
+        ) {
+            return null;
+        }
         return { state, freq: result.freq, changes, targets: reached, error };
     };
 
@@ -641,7 +656,7 @@ export function solve(
 
         const solutions: Solution[] = [];
         for (const candidate of search.best) {
-            const solution = toSolution(candidate);
+            const solution = toSolution(candidate, tolerance);
             if (!solution) {
                 continue;
             }

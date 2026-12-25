@@ -172,6 +172,20 @@ test('PLL groups name real nodes of the right type', () => {
     assert.throws(check('pll5', { id: 'PLL', m: 'M', n: 'N' }), /missing 'outputs'/);
 });
 
+test('node groups name nodes of their own sheet', () => {
+    const check = (name: string, ...groups: object[]) => {
+        make(name, { a: { content: { nodes: [SRC], groups }, positions: ['SRC'] } });
+        return () => loadChip(tmp, name);
+    };
+    const good = { id: 'G', label: 'Sources', nodes: ['SRC'] };
+    assert.deepEqual(check('groupok', good)().groups, [good]);
+    assert.throws(check('group1', { ...good, nodes: ['GONE'] }), /unknown node/);
+    assert.throws(check('group2', { ...good, nodes: ['DIV'] }), /another sheet/);
+    assert.throws(check('group3', good, good), /duplicate group id/);
+    assert.throws(check('group4', { ...good, nodes: [] }), /non-empty/);
+    assert.throws(check('group5', { ...good, kind: 'x' }), /unknown key 'kind'/);
+});
+
 test('ChipStore re-reads changed files', () => {
     make('cache');
     const store = new ChipStore(tmp);
