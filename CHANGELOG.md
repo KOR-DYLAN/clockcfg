@@ -1,6 +1,6 @@
 # 변경 내역
 
-## 다음 버전
+## 0.3.1 (2026-12-26)
 
 - Windows의 `clockcfg.exe`에 전용 아이콘이 있습니다. 파일 속성과 작업 관리자에도 Electron 대신 `Clock Configuration`과 이 프로그램의 버전이 나옵니다.
 
