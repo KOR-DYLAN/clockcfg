@@ -2,6 +2,7 @@
  * Briefly mark diagram nodes whose settings changed after an action (preset, solve, decode, …).
  */
 import type { State } from '../shared/types';
+import { nodeOfKey } from '../shared/pll-params.js';
 import { stateChanges } from '../shared/state-diff.js';
 
 const HIGHLIGHT_MS = 2800;
@@ -44,5 +45,5 @@ export function initHighlightSync(sync: () => void): void {
 }
 
 export function highlightDiff(before: State, after: State): void {
-    highlightIds(stateChanges(before, after).map((c) => c.id));
+    highlightIds(stateChanges(before, after).map((c) => nodeOfKey(c.id)));
 }

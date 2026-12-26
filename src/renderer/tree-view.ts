@@ -19,7 +19,14 @@ import { button, byId, html, setStatus } from './dom.js';
 import { formatClock, formatHz } from './format.js';
 import { app, chip, nodeById, sheetOf } from './store.js';
 import { initRowDrag } from './tree-drag.js';
-import { inputSelect, powerSwitch, ratioEditor, valueEditor, type Editor } from './widgets.js';
+import {
+    inputSelect,
+    pllEditor,
+    powerSwitch,
+    spreadNote,
+    valueEditor,
+    type Editor,
+} from './widgets.js';
 
 const STATUS: Record<TreeStatus, { text: string; title: string }> = {
     on: { text: 'on', title: 'Running' },
@@ -119,7 +126,7 @@ function buildRow(line: TreeLine): Row {
         }
         box.append(label);
         if (n.type === 'pll') {
-            box.append(use(ratioEditor(n)));
+            box.append(use(pllEditor(n, 'ratio')), use(spreadNote(n)));
         }
     }
     setting.append(box);

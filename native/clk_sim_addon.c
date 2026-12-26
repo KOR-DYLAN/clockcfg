@@ -60,6 +60,12 @@ static void set_i64(napi_env env, napi_value obj, const char *key, int64_t v) {
     napi_set_named_property(env, obj, key, x);
 }
 
+static void set_bool(napi_env env, napi_value obj, const char *key, int v) {
+    napi_value x;
+    napi_get_boolean(env, v != 0, &x);
+    napi_set_named_property(env, obj, key, x);
+}
+
 static void set_str(napi_env env, napi_value obj, const char *key, const char *s) {
     napi_set_named_property(env, obj, key, str_val(env, s));
 }
@@ -499,7 +505,7 @@ static napi_value get_rate_range(napi_env env, napi_callback_info info) {
     return result(env, rc, obj);
 }
 
-/* getParams(handle, node) -> [status, [{ name, flags, value }]] */
+/* getParams(handle, node) -> [status, [{ name, flags, value, min?, max? }]] */
 static napi_value get_params(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value argv[2], arr, item;
@@ -532,6 +538,13 @@ static napi_value get_params(napi_env env, napi_callback_info info) {
         set_str(env, item, "name", pi.name);
         set_u32(env, item, "flags", pi.flags);
         set_i64(env, item, "value", values[i]);
+        if (HAS(api, get_param_range)) {
+            int64_t min = 0, max = 0;
+            if (api->get_param_range(node, i, &min, &max) == CLK_SIM_OK) {
+                set_i64(env, item, "min", min);
+                set_i64(env, item, "max", max);
+            }
+        }
         napi_set_element(env, arr, i, item);
     }
     return result(env, rc, arr);
@@ -555,6 +568,46 @@ static napi_value set_params(napi_env env, napi_callback_info info) {
         values[i] = get_i64(env, elem);
     }
     return result(env, api->set_params(get_u32(env, argv[1]), values, count), 0);
+}
+
+/* getSpread(handle, node) -> [status, { on, freq, depth }] */
+static napi_value get_spread(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2], obj;
+    const clk_sim_api_t *api;
+    uint8_t on = 0;
+    uint32_t freq = 0, depth = 0;
+    int32_t rc = CLK_SIM_NOTSUP;
+    napi_get_cb_info(env, info, &argc, argv, 0, 0);
+    api = argc >= 2 ? get_api(env, argv[0]) : 0;
+    if (!api) {
+        THROW(env, "bad call");
+    }
+    if (HAS(api, get_spread)) {
+        rc = api->get_spread(get_u32(env, argv[1]), &on, &freq, &depth);
+    }
+    napi_create_object(env, &obj);
+    set_bool(env, obj, "on", on);
+    set_u32(env, obj, "freq", freq);
+    set_u32(env, obj, "depth", depth);
+    return result(env, rc, obj);
+}
+
+/* setSpread(handle, node, freq, depth) */
+static napi_value set_spread(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value argv[4];
+    const clk_sim_api_t *api;
+    napi_get_cb_info(env, info, &argc, argv, 0, 0);
+    api = argc >= 4 ? get_api(env, argv[0]) : 0;
+    if (!api) {
+        THROW(env, "bad call");
+    }
+    NEED(api, set_spread);
+    return result(env,
+                  api->set_spread(get_u32(env, argv[1]), get_u32(env, argv[2]),
+                                  get_u32(env, argv[3])),
+                  0);
 }
 
 static napi_value get_settle_time(napi_env env, napi_callback_info info) {
@@ -820,6 +873,8 @@ static napi_value init(napi_env env, napi_value exports) {
                {"getRateRange", get_rate_range},
                {"getParams", get_params},
                {"setParams", set_params},
+               {"getSpread", get_spread},
+               {"setSpread", set_spread},
                {"getSettleTime", get_settle_time},
                {"muxSetValue", mux_set_value},
                {"muxGetValue", mux_get_value},

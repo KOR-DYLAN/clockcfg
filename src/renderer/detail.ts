@@ -12,7 +12,7 @@ import { closeModal, isModalOpen } from './modal.js';
 import { openSequence } from './sequence-dialog.js';
 import { app, consumersOf, inputsOf, isPort, limitOf, nodeById, sheetOf } from './store.js';
 import { updateTree } from './tree-view.js';
-import { inputSelect, powerSwitch, ratioEditor, valueEditor, type Editor } from './widgets.js';
+import { inputSelect, pllEditor, powerSwitch, valueEditor, type Editor } from './widgets.js';
 
 interface FieldWidgets {
     name: string;
@@ -202,7 +202,10 @@ function buildValues(node: ClockNode): HTMLDListElement {
         line(list, name, '').append(use(editor));
     }
     if (node.type === 'pll' && app.result?.pll) {
-        line(list, 'Ratio', '').append(use(ratioEditor(node)));
+        line(list, 'Ratio', '').append(use(pllEditor(node, 'ratio')));
+        if (app.result.pll[node.id]?.spread) {
+            line(list, 'Spread spectrum', '').append(use(pllEditor(node, 'spread')));
+        }
     }
     if (node.type === 'gate' || node.type === 'pll') {
         line(list, 'Enabled', '').append(use(powerSwitch(node)));

@@ -17,19 +17,25 @@ import type {
     ClockNode,
     EvalResult,
     Issue,
-    PllRatio,
-    PllRatioResult,
+    PllField,
+    PllInfo,
+    PllParams,
+    PllResult,
+    PllSpread,
     State,
     RegisterStep,
     Value,
 } from '../shared/types';
 import { applyChipPresetDefaults, type GenLike } from './sim-defaults';
+import { paramsOf, pllSettings } from '../shared/pll-params';
 import { evaluateFromRates, normalizeState } from './clock-model';
 import {
+    CLK_SIM_CAP_ENABLE,
     CLK_SIM_NODE,
     CLK_SIM_NOTSUP,
     CLK_SIM_OK,
     CLK_SIM_PARAM_F_RATIO,
+    CLK_SIM_PARAM_F_SPREAD,
     ClkSimSession,
     ClkSimStore,
     DEFAULT_CLK_SIM_ADDON,
@@ -133,20 +139,40 @@ export class DriverSession {
         return [status, raw + DIV_OFFSET];
     }
 
-    /** The ratio of a PLL, undefined if the library does not report one. */
-    getRatio(name: string): PllRatio | undefined {
-        const [status, params] = this.sim.getParams(this.id(name));
-        if (status !== CLK_SIM_OK) {
-            return undefined;
+    /**
+     * The settings inside a PLL, undefined if the library does not report any. A PLL that is off
+     * has them too, so that it can be set; they may be all zeros. One that runs without a ratio
+     * is not controlled through them.
+     */
+    getPll(name: string): PllInfo | undefined {
+        const id = this.id(name);
+        const [status, params] = this.sim.getParams(id);
+        const fields = (status === CLK_SIM_OK ? params : [])
+            .filter((p) => p.flags & (CLK_SIM_PARAM_F_RATIO | CLK_SIM_PARAM_F_SPREAD))
+            .map(({ name, flags, value, min, max }): PllField => {
+                const group = flags & CLK_SIM_PARAM_F_RATIO ? 'ratio' : 'spread';
+                return { name, group, value, min, max };
+            });
+        const ratio = fields.filter((f) => f.group === 'ratio');
+        if (ratio.every((f) => f.value === 0)) {
+            const canBeOff = this.sim.getNodeInfo(id)[1].caps & CLK_SIM_CAP_ENABLE;
+            if (!ratio.length || !canBeOff || this.getEnable(name)[1]) {
+                return undefined;
+            }
         }
-        const ratio: PllRatio = Object.fromEntries(
-            params.filter((p) => p.flags & CLK_SIM_PARAM_F_RATIO).map((p) => [p.name, p.value]),
-        );
-        return Object.values(ratio).some((v) => v !== 0) ? ratio : undefined;
+        const [spreadStatus, spread] = this.sim.getSpread(id);
+        return {
+            fields,
+            ...(spreadStatus === CLK_SIM_OK && { spread }),
+        };
     }
 
-    setRatio(name: string, ratio: PllRatio): number {
-        return this.sim.setParams(this.id(name), ratio);
+    setParams(name: string, params: PllParams): number {
+        return this.sim.setParams(this.id(name), params);
+    }
+
+    setSpread(name: string, { freq, depth }: PllSpread): number {
+        return this.sim.setSpread(this.id(name), freq, depth);
     }
 
     /** Time (us) until a clock is stable after its registers were written. */
@@ -225,6 +251,12 @@ export class DriverSession {
                 } else if (n.default !== undefined) {
                     raw[n.id] = n.default;
                 }
+                // the rate alone does not tell about the modulation
+                const pll = node.type === 'pll' && raw[n.id] ? this.getPll(hwOf(node)) : undefined;
+                if (pll?.spread?.on) {
+                    const params = Object.fromEntries(pll.fields.map((f) => [f.name, f.value]));
+                    Object.assign(raw, pllSettings(n.id, Number(raw[n.id]), params));
+                }
             }
             return normalizeState(chip, raw).state;
         });
@@ -288,6 +320,35 @@ export function applyState(
         }
     }
 
+    const wantedRate = (n: ClockNode): number => Math.round(asNumber(effective[n.id], 0));
+    // The rate decides: a stored ratio that gives another one is left over from before the rate
+    // was changed. The modulation is kept then.
+    const setPllParams = (n: ClockNode, hz: number): void => {
+        const hw = hwOf(n);
+        const stored = Object.entries(paramsOf(effective, n.id));
+        const fields = stored.length ? session.getPll(hw)?.fields : undefined;
+        const pick = (...groups: PllField['group'][]): PllParams =>
+            Object.fromEntries(
+                stored.filter(([name]) =>
+                    fields?.some((f) => f.name === name && groups.includes(f.group)),
+                ),
+            );
+        const all = pick('ratio', 'spread');
+        if (!Object.keys(all).length) {
+            return;
+        }
+        if (
+            session.setParams(hw, all) === CLK_SIM_OK &&
+            Math.abs(session.getRate(hw)[1] - hz) <= 1
+        ) {
+            return;
+        }
+        session.setRate(hw, hz);
+        const status = session.setParams(hw, pick('spread'));
+        if (status !== CLK_SIM_OK) {
+            report(n, 'spread spectrum', status);
+        }
+    };
     const setPll = (n: ClockNode, hz: number): void => {
         const enable = session.setEnable(hwOf(n), hz > 0);
         // some PLLs have no enable control; they are only configured through set_rate
@@ -304,11 +365,12 @@ export function applyState(
                 if (!summaryOnly) {
                     report(n, 'set_rate', status);
                 }
+            } else if (hz === wantedRate(n)) {
+                setPllParams(n, hz);
             }
         }
     };
     const plls = chip.nodes.filter((n) => n.type === 'pll');
-    const wantedRate = (n: ClockNode): number => Math.round(asNumber(effective[n.id], 0));
     const parked = plls.filter((n) => !(wantedRate(n) > 0) && asNumber(n.default, 0) > 0);
     for (const n of plls) {
         setPll(n, parked.includes(n) ? asNumber(n.default, 0) : wantedRate(n));
@@ -547,11 +609,11 @@ export function evaluateWithDriver(chip: Chip, session: DriverSession, state: un
         applyState(chip, session, effective, errors);
         const actual = readBack(chip, session, effective);
         const freq = readRates(chip, session, actual, errors);
-        const pll: Record<string, PllRatio> = {};
+        const pll: Record<string, PllInfo> = {};
         for (const n of chip.nodes) {
-            const ratio = n.type === 'pll' && actual[n.id] ? session.getRatio(hwOf(n)) : undefined;
-            if (ratio) {
-                pll[n.id] = ratio;
+            const info = n.type === 'pll' ? session.getPll(hwOf(n)) : undefined;
+            if (info) {
+                pll[n.id] = info;
             }
         }
         const freqHw = readRates(chip, session, actual, [], false);
@@ -567,37 +629,52 @@ export function evaluateWithDriver(chip: Chip, session: DriverSession, state: un
 }
 
 /**
- * The output rate of a PLL with another ratio, on top of `state`. The rate is what a project
- * stores; the library finds the ratio again when it sets that rate.
+ * Changes settings inside a PLL on top of `state`: single fields, or the modulation in physical
+ * units. A PLL that is off is turned on. A project stores the rate and all of the settings.
  */
-export function driverPllRatio(
+export function driverPll(
     chip: Chip,
     session: DriverSession,
     state: unknown,
     node: string,
-    ratio: PllRatio,
-): PllRatioResult {
+    change: { params?: PllParams; spread?: PllSpread },
+): PllResult {
     const pll = chip.nodes.find((n) => n.id === node && n.type === 'pll');
     if (!pll) {
         throw new BadRequest('not a PLL: ' + node);
     }
+    const hw = hwOf(pll);
+    const params = change.params ?? {};
     const effective = normalizeState(chip, state).state;
     return session.exclusive(() => {
-        const failed = (error: string): PllRatioResult => ({ ok: false, rate: 0, error });
+        const failed = (error: string): PllResult => ({ ok: false, rate: 0, params: {}, error });
         applyState(chip, session, effective, []);
-        const known = session.getRatio(hwOf(pll));
-        const wrong = Object.keys(ratio).find((field) => known?.[field] === undefined);
-        if (!known || wrong) {
-            return failed(known ? `this PLL has no field '${wrong}'` : 'the PLL has no ratio now');
+        const fields = session.getPll(hw)?.fields;
+        if (!fields) {
+            return failed('this PLL is not set by a ratio');
         }
-        const status = session.setRatio(hwOf(pll), ratio);
+        const wrong = Object.keys(params).find((name) => !fields.some((f) => f.name === name));
+        if (wrong) {
+            return failed(`this PLL has no field '${wrong}'`);
+        }
+        let status = CLK_SIM_OK;
+        if (Object.keys(params).length) {
+            status = session.setParams(hw, params);
+        }
+        if (status === CLK_SIM_OK && change.spread) {
+            status = session.setSpread(hw, change.spread);
+        }
         if (status !== CLK_SIM_OK) {
-            return failed(`the simulator refuses this ratio (${session.describe(status)})`);
+            return failed(`the simulator refuses these values (${session.describe(status)})`);
         }
-        const [rateStatus, rate] = session.getRate(hwOf(pll));
-        return rateStatus === CLK_SIM_OK && rate > 0
-            ? { ok: true, rate }
-            : failed('get_rate: ' + session.describe(rateStatus));
+        // without an enable control it runs already
+        session.setEnable(hw, true);
+        const [rateStatus, rate] = session.getRate(hw);
+        if (rateStatus !== CLK_SIM_OK || !(rate > 0)) {
+            return failed('get_rate: ' + session.describe(rateStatus));
+        }
+        const now = session.getPll(hw)?.fields ?? [];
+        return { ok: true, rate, params: Object.fromEntries(now.map((f) => [f.name, f.value])) };
     });
 }
 

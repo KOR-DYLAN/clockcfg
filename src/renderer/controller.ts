@@ -2,6 +2,7 @@
  * What happens when settings change: evaluate them and show the result.
  */
 import type { EvalResult, State, Value } from '../shared/types';
+import { nodeOfKey } from '../shared/pll-params.js';
 import { stateChanges } from '../shared/state-diff.js';
 import { api } from './api.js';
 import { updateDetail } from './detail.js';
@@ -55,7 +56,7 @@ export function evaluate(): void {
 function settingsChanged(ids: string[]): void {
     // a message about an earlier attempt
     setStatus('');
-    highlightIds(ids);
+    highlightIds(ids.map(nodeOfKey));
     syncControls();
     syncHighlightClasses();
     evaluate();

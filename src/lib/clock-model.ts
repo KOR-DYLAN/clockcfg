@@ -1,6 +1,7 @@
 /*
  * Clock tree evaluation core. Pure functions: no I/O.
  */
+import { parseParamKey } from '../shared/pll-params';
 import type {
     Chip,
     ClockNode,
@@ -76,7 +77,15 @@ export function normalizeState(chip: Chip, state: unknown): { state: State; warn
     const nodes = nodeMap(chip);
     for (const [id, v] of Object.entries(state)) {
         const node = nodes.get(id);
-        if (!node) {
+        const param = node ? undefined : parseParamKey(id);
+        if (param && nodes.get(param.pll)?.type === 'pll') {
+            // only the library knows the names and limits
+            if (Number.isSafeInteger(v)) {
+                out[id] = v as number;
+            } else {
+                warn(id, 'not a whole number, ignored');
+            }
+        } else if (!node) {
             warn(id, 'unknown node, ignored');
         } else if (!Object.hasOwn(out, id)) {
             warn(id, 'node has no setting, ignored');

@@ -30,7 +30,8 @@
 | enable | `set_enable`, `get_enable` | PLL 켜기/끄기, gate |
 | mux | `set_parent`, `get_parent` | 입력 선택 |
 | 레지스터 순서 | `dump_node_regs`, `format_reg_detail`, `get_mmio_path_info` | `POST sequence` |
-| 매개변수 | `get_num_params`, `get_param_info`, `get_params`, `set_params` | PLL 비율 표시, `POST pll`(비율 → 주파수), preset |
+| 매개변수 | `get_num_params`, `get_param_info`, `get_param_range`, `get_params`, `set_params` | PLL 비율과 확산 스펙트럼 표시, `POST pll`, 저장된 값 적용, preset |
+| 확산 스펙트럼 | `get_spread`, `set_spread` | 변조 주파수(Hz)와 깊이(ppm)로 읽고 쓰기 |
 | 주파수 범위 | `get_rate_range` | PLL 최대 rate |
 | 안정화 시간 | `get_settle_time` | 레지스터 순서의 대기 시간 |
 | div | `div_set_value`, `div_get_value` | 분주기. 칩 YAML 값은 분주비(raw + 1)이고 라이브러리에는 raw를 씁니다 |
@@ -59,7 +60,9 @@
 
 이름이 없거나 예약된 노드는 칩 정의에 넣지 않습니다.
 
-**매개변수**: 노드 고유의 설정(PLL의 분주비 등)은 라이브러리가 이름과 함께 알려 줍니다. `RATIO` 표시가 있는 것만 화면에 PLL 비율로 나옵니다. 하나씩 쓰면 잘못된 조합이 생길 수 있어 항상 전체를 한 번에 읽고 씁니다. clockcfg에는 매개변수 이름이 없습니다.
+**매개변수**: 노드 고유의 설정(PLL의 분주비 등)은 라이브러리가 이름, 범위와 함께 알려 줍니다. `RATIO` 표시가 있으면 PLL 비율로, `SPREAD` 표시가 있으면 확산 스펙트럼(SSC) 설정으로 화면에 나옵니다. 하나씩 쓰면 잘못된 조합이 생길 수 있어 항상 전체를 한 번에 읽고 씁니다. clockcfg에는 매개변수 이름이 없습니다. 범위는 필드에 담을 수 있는 값이고, 조합이 가능한지는 `set_params`가 판단합니다.
+
+**저장된 PLL 설정**: 상태에 `<PLL id>:<매개변수>` 값이 있으면 `set_rate` 다음에 씁니다. 그 비율로 상태의 주파수가 나오지 않으면(나중에 주파수만 바꾼 경우) 주파수를 따르고, 비율은 라이브러리가 고르며 확산 스펙트럼 설정만 유지합니다.
 
 **제어가 여럿인 노드**: 입력 선택, 분주기, enable을 함께 가지는 노드가 있고, `set_parent`가 그 분주기도 바꿀 수 있습니다. 칩 정의에서는 설정마다 노드 하나로 나누어(선택 → 분주 → gate) 한 세트로 씁니다. 셋 다 있으면 다음과 같습니다.
 

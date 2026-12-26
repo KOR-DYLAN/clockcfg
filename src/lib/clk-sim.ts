@@ -21,6 +21,8 @@ export const CLK_SIM_CAP_ENABLE = 8;
 
 /** The parameter takes part in the ratio of output to input. */
 export const CLK_SIM_PARAM_F_RATIO = 1;
+/** The parameter belongs to the spread spectrum modulation. */
+export const CLK_SIM_PARAM_F_SPREAD = 2;
 
 export const CLK_SIM_LIB_PREFIX = process.platform === 'win32' ? 'clk_sim_' : 'libclk_sim_';
 export const CLK_SIM_LIB_EXT =
@@ -87,6 +89,16 @@ export interface ClkSimParam {
     /** CLK_SIM_PARAM_F_* bits. */
     flags: number;
     value: number;
+    /** Values it can hold; missing if the library does not tell. */
+    min?: number;
+    max?: number;
+}
+
+/** Spread spectrum modulation: frequency in Hz, depth in ppm of the rate. */
+export interface ClkSimSpread {
+    on: boolean;
+    freq: number;
+    depth: number;
 }
 
 /** 0: not known. */
@@ -151,6 +163,8 @@ interface ClkSimAddon {
     getRateRange(handle: unknown, nodeId: number): ClkSimResult<ClkSimRateRange>;
     getParams(handle: unknown, nodeId: number): ClkSimResult<ClkSimParam[]>;
     setParams(handle: unknown, nodeId: number, values: number[]): ClkSimResult<null>;
+    getSpread(handle: unknown, nodeId: number): ClkSimResult<ClkSimSpread>;
+    setSpread(handle: unknown, nodeId: number, freq: number, depth: number): ClkSimResult<null>;
     getSettleTime(handle: unknown, nodeId: number): ClkSimResult<number>;
     muxSetValue(handle: unknown, nodeId: number, value: number): ClkSimResult<null>;
     muxGetValue(handle: unknown, nodeId: number): ClkSimResult<number>;
@@ -362,6 +376,15 @@ export class ClkSimSession {
         }
         const values = params.map((p) => changes[p.name] ?? p.value);
         return this.addon.setParams(this.handle, nodeId, values)[0];
+    }
+
+    getSpread(nodeId: number) {
+        return this.addon.getSpread(this.handle, nodeId);
+    }
+
+    /** The nearest modulation the node can make; it stays on or off. */
+    setSpread(nodeId: number, freq: number, depth: number): number {
+        return this.addon.setSpread(this.handle, nodeId, freq, depth)[0];
     }
 
     /** Time (us) until the clock is stable after its registers were written. */
