@@ -6,9 +6,10 @@ native/build/
 *.log
 CLAUDE.md
 
-# chip descriptions, their libraries, settings and tests stay on this machine
+# chip descriptions, their libraries, settings, tests and packages stay on this machine
 /layouts/
 /projects/
 /chips/
+/release/
 /prebuilt/lib/
 *.local.test.ts

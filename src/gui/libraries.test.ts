@@ -5,17 +5,20 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DEFAULT_PREBUILT_LIB_DIR, listClkSimTargets } from '../lib/clk-sim';
 import { ROOT } from '../lib/paths';
-import { type App, withApp } from './app';
+import { type App, HOME, withApp } from './app';
 
-const chips = path.join(ROOT, 'chips');
-const installed = listClkSimTargets().filter((name) => fs.existsSync(path.join(chips, name)));
+const chips = path.join(HOME, 'chips');
+const drivers = path.join(HOME, path.relative(ROOT, DEFAULT_PREBUILT_LIB_DIR));
+const installed = listClkSimTargets(drivers).filter((name) =>
+    fs.existsSync(path.join(chips, name)),
+);
 
 const settings = `document.querySelector('.cmpbar button')?.innerText`;
 
 /** A project for every test: the chip is chosen by hand, as a user does. */
 function libraryTest(name: string, chip: string, body: (app: App) => Promise<void>): void {
     void test(`${chip}: ${name}`, () =>
-        withApp({ chips, drivers: DEFAULT_PREBUILT_LIB_DIR }, async (app) => {
+        withApp({ chips, drivers }, async (app) => {
             if ((await app.evaluate(`t.app.chipName`)) !== chip) {
                 // the result of the chip before stays until the new one is loaded
                 await app.evaluate(`void (window.before = t.app.result)`);

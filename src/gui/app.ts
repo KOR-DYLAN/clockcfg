@@ -29,6 +29,11 @@ const KEYS: Record<string, number> = {
 };
 const MODIFIERS = { alt: 1, ctrl: 2, shift: 8 };
 
+/** The executable of a package, to test it in place of the sources. */
+const PACKAGED = process.env.CLOCKCFG_APP;
+/** Where the application under test keeps its chips and libraries. */
+export const HOME = PACKAGED ? path.join(path.dirname(PACKAGED), 'resources', 'app') : ROOT;
+
 export interface Options {
     /** Directory with the chip descriptions; the example chip if left out. */
     chips?: string;
@@ -63,9 +68,9 @@ export class App {
 
     constructor(options: Options, data: string) {
         // the path of the executable, outside of Electron
-        const electron = require('electron') as unknown as string;
+        const electron = PACKAGED ?? (require('electron') as unknown as string);
         const args = [
-            ROOT,
+            ...(PACKAGED ? [] : [ROOT]),
             '--remote-debugging-pipe',
             `--user-data-dir=${path.join(data, 'user')}`,
             '--force-device-scale-factor=1',

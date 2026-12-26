@@ -12,6 +12,7 @@
     "start": "npm run build:ts && electron .",
     "test": "npm run build:ts && node --test dist/node/test/*.test.js",
     "test:gui": "npm run build:ts && node --test dist/node/gui/*.test.js",
+    "package": "npm run build:ts && node dist/node/tools/package.js",
     "lint": "eslint src && prettier --check .",
     "format": "prettier --write ."
   },
