@@ -12,13 +12,24 @@
  * mux that also divides or gates is drawn as a selector (`<clock>_sel`), a divider
  * (`<clock>_div`, or `<clock>` without a gate) and a gate (`<clock>`).
  */
-import type { Chip, ClockNode, EvalResult, Issue, State, Value } from '../shared/types';
+import type {
+    Chip,
+    ClockNode,
+    EvalResult,
+    Issue,
+    PllRatio,
+    PllRatioResult,
+    State,
+    RegisterStep,
+    Value,
+} from '../shared/types';
 import { applyChipPresetDefaults, type GenLike } from './sim-defaults';
 import { evaluateFromRates, normalizeState } from './clock-model';
 import {
     CLK_SIM_NODE,
     CLK_SIM_NOTSUP,
     CLK_SIM_OK,
+    type ClkSimPllConfig,
     ClkSimSession,
     ClkSimStore,
     DEFAULT_CLK_SIM_ADDON,
@@ -34,9 +45,13 @@ const DIV_OFFSET = 1;
 export type OpenResult =
     { session: DriverSession; why?: undefined } | { session?: undefined; why: string };
 
+/** One register write as the library lists it. */
+export type RegWrite = Omit<RegisterStep, 'mask' | 'wait'>;
+
 /** One loaded clk_sim library, addressed by the node ids of a chip description. */
 export class DriverSession {
     readonly name: string;
+    private shared: Map<string, Set<string>> | null = null;
 
     constructor(private readonly sim: ClkSimSession) {
         this.name = sim.chipsetName;
@@ -118,6 +133,73 @@ export class DriverSession {
         return [status, raw + DIV_OFFSET];
     }
 
+    /** The ratio of a PLL, undefined if the library does not report one. */
+    getRatio(name: string): PllRatio | undefined {
+        const [status, config] = this.sim.pllGetConfig(this.id(name));
+        if (status !== CLK_SIM_OK) {
+            return undefined;
+        }
+        const ratio: PllRatio = {};
+        for (const field of RATIO_FIELDS) {
+            const value = config[field];
+            if (value !== undefined) {
+                ratio[field] = value;
+            }
+        }
+        return Object.values(ratio).some((v) => v !== 0) ? ratio : undefined;
+    }
+
+    setRatio(name: string, ratio: PllRatio): number {
+        const id = this.id(name);
+        const [status, config] = this.sim.pllGetConfig(id);
+        return status === CLK_SIM_OK
+            ? this.sim.pllSetConfig(id, { ...config, ...ratio })[0]
+            : status;
+    }
+
+    /** The address maps of the chipset: the same register differs per bus master. */
+    mmioPaths(): string[] {
+        const paths: string[] = [];
+        for (;;) {
+            const [status, info] = this.sim.getMmioPathInfo(paths.length);
+            if (status !== CLK_SIM_OK) {
+                return paths;
+            }
+            paths.push(info.alias ? `${info.name} (${info.alias})` : info.name);
+        }
+    }
+
+    /** Writes that bring a clock and its inputs to their present settings, in order. */
+    registerWrites(name: string, path = 0): [number, RegWrite[]] {
+        const [status, writes] = this.sim.dumpNodeRegs(this.id(name), path);
+        const steps = (writes ?? []).map((w) => ({
+            clock: w.clockName,
+            block: this.sim.getSfrBlockInfo(w.blockId)[1].regMapName,
+            register: w.regName,
+            address: w.physAddr,
+            offset: w.offset,
+            value: w.value,
+            detail: w.detail,
+        }));
+        return [status, steps];
+    }
+
+    /** "block+offset" -> its clocks, for registers that hold settings of several clocks. */
+    sharedRegisters(): Map<string, Set<string>> {
+        if (!this.shared) {
+            const users = new Map<string, Set<string>>();
+            this.reset();
+            for (const name of this.sim.nodeNames()) {
+                for (const w of this.registerWrites(name)[1]) {
+                    const key = `${w.block}+${w.offset}`;
+                    users.set(key, (users.get(key) ?? new Set()).add(w.clock));
+                }
+            }
+            this.shared = new Map([...users].filter(([, clocks]) => clocks.size > 1));
+        }
+        return this.shared;
+    }
+
     /**
      * Build the UI state of a chip default preset (same path as chipgen, without rewriting YAML).
      */
@@ -151,6 +233,17 @@ export class DriverSession {
     }
 }
 
+/** The fields of a PLL configuration that set its rate; a PLL has those of its kind. */
+const RATIO_FIELDS = [
+    'mult',
+    'indiv',
+    'outshift',
+    'fine',
+    'outdiv1',
+    'outdiv2',
+    'frac',
+] as const satisfies (keyof ClkSimPllConfig)[];
+
 class DriverError extends Error {}
 
 /** Opens the clk_sim library of a chip (libclk_sim_<driver>.so in one directory). */
@@ -174,7 +267,7 @@ export class DriverStore {
 /* ---- chip description -> simulator calls ---------------------------------------------------- */
 
 /** The simulator node that holds the setting of `node`. */
-const hwOf = (node: ClockNode): string => node.hw ?? node.id;
+export const hwOf = (node: ClockNode): string => node.hw ?? node.id;
 
 const asNumber = (v: Value | undefined, fallback: number): number =>
     typeof v === 'number' ? v : fallback;
@@ -188,7 +281,12 @@ const asNumber = (v: Value | undefined, fallback: number): number =>
  * divider of that clock), dividers, the refused muxes once more followed by the dividers again,
  * gates, and last the PLLs that are off.
  */
-function applyState(chip: Chip, session: DriverSession, effective: State, errors: Issue[]): void {
+export function applyState(
+    chip: Chip,
+    session: DriverSession,
+    effective: State,
+    errors: Issue[],
+): void {
     const report = (node: ClockNode, operation: string, status: number): void => {
         errors.push({ id: node.id, msg: `simulator ${operation}: ${session.describe(status)}` });
     };
@@ -462,14 +560,57 @@ export function evaluateWithDriver(chip: Chip, session: DriverSession, state: un
         applyState(chip, session, effective, errors);
         const actual = readBack(chip, session, effective);
         const freq = readRates(chip, session, actual, errors);
+        const pll: Record<string, PllRatio> = {};
+        for (const n of chip.nodes) {
+            const ratio = n.type === 'pll' && actual[n.id] ? session.getRatio(hwOf(n)) : undefined;
+            if (ratio) {
+                pll[n.id] = ratio;
+            }
+        }
         const freqHw = readRates(chip, session, actual, [], false);
         return {
             ...evaluateFromRates(chip, effective, freq, errors),
             freq_hw: Object.fromEntries(freqHw),
+            pll,
             engine: 'driver',
             driver: session.name,
             notes: differences(effective, actual),
         };
+    });
+}
+
+/**
+ * The output rate of a PLL with another ratio, on top of `state`. The rate is what a project
+ * stores; the library finds the ratio again when it sets that rate.
+ */
+export function driverPllRatio(
+    chip: Chip,
+    session: DriverSession,
+    state: unknown,
+    node: string,
+    ratio: PllRatio,
+): PllRatioResult {
+    const pll = chip.nodes.find((n) => n.id === node && n.type === 'pll');
+    if (!pll) {
+        throw new BadRequest('not a PLL: ' + node);
+    }
+    const effective = normalizeState(chip, state).state;
+    return session.exclusive(() => {
+        const failed = (error: string): PllRatioResult => ({ ok: false, rate: 0, error });
+        applyState(chip, session, effective, []);
+        const known = session.getRatio(hwOf(pll));
+        const wrong = Object.keys(ratio).find((field) => known?.[field] === undefined);
+        if (!known || wrong) {
+            return failed(known ? `this PLL has no field '${wrong}'` : 'the PLL has no ratio now');
+        }
+        const status = session.setRatio(hwOf(pll), ratio);
+        if (status !== CLK_SIM_OK) {
+            return failed(`the simulator refuses this ratio (${session.describe(status)})`);
+        }
+        const [rateStatus, rate] = session.getRate(hwOf(pll));
+        return rateStatus === CLK_SIM_OK && rate > 0
+            ? { ok: true, rate }
+            : failed('get_rate: ' + session.describe(rateStatus));
     });
 }
 

@@ -37,6 +37,16 @@ export const DEFAULT_CLK_SIM_ADDON = path.join(
     'clk_sim_addon.node',
 );
 
+/** Targets with a library in `dir`. */
+export function listClkSimTargets(dir: string = DEFAULT_PREBUILT_LIB_DIR): string[] {
+    const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    const prefix = libPrefix(dir);
+    return files
+        .filter((f) => f.startsWith(prefix) && f.endsWith(CLK_SIM_LIB_EXT))
+        .map((f) => f.slice(prefix.length, -CLK_SIM_LIB_EXT.length))
+        .sort();
+}
+
 export type ClkSimResult<T> = [status: number, value: T];
 
 export interface ClkSimVersion {
@@ -198,6 +208,12 @@ export class ClkSimSession {
         } finally {
             this.addon.unlock();
         }
+    }
+
+    /** Names of all nodes that have one. */
+    nodeNames(): string[] {
+        this.idOf('');
+        return [...this.names!.keys()];
     }
 
     /** Node id of `name`, or undefined if the library has no such node. */
