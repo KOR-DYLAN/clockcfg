@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { initCompare } from './compare-dialog.js';
 import { initDetail } from './detail.js';
 import { byId, option, setStatus } from './dom.js';
+import { initDiagramKeys } from './diagram-keys.js';
 import { initFind } from './find-box.js';
 import { initHistory } from './controller.js';
 import { initLayoutEditing } from './layout-edit.js';
@@ -30,6 +31,7 @@ async function start(): Promise<void> {
     initErrorBadge();
     initTree();
     initFind();
+    initDiagramKeys();
     initHistory();
     initLayoutEditing();
     initZoom();

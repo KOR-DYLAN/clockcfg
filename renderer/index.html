@@ -85,7 +85,12 @@
                     </button>
                 </div>
                 <div id="view">
-                    <div id="canvasWrap">
+                    <div
+                        id="canvasWrap"
+                        tabindex="0"
+                        role="application"
+                        aria-label="Clock diagram: arrows go from node to node, Enter changes one"
+                    >
                         <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
                     </div>
                     <section id="treePane" aria-label="Clock tree" hidden>
@@ -130,7 +135,7 @@
             </aside>
         </main>
         <div id="modal" hidden>
-            <div class="mbox" role="dialog" aria-modal="true">
+            <div class="mbox" role="dialog" aria-modal="true" aria-labelledby="mTitle">
                 <h3 id="mTitle"></h3>
                 <div id="mBody"></div>
             </div>
