@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Clock Configuration
+Comment=Clock tree configuration tool
+Exec=/opt/clockcfg/clockcfg
+Icon=clockcfg
+Categories=Development;Electronics;
+StartupWMClass=clockcfg
+Terminal=false

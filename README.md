@@ -64,7 +64,21 @@ npm run chipgen    # 선택: clk_sim 라이브러리에서 칩 정의 다시 생
 - macOS: `xcode-select --install`
 - Windows: Visual Studio의 "C++를 사용한 데스크톱 개발" 워크로드
 
-> **검증 상태**: Linux에서 빌드와 테스트를 확인했습니다. macOS와 Windows는 실행해 보지 않았고, 두 플랫폼용 clk_sim 라이브러리도 없습니다. 설치 파일(패키징)은 아직 만들지 않습니다.
+> **검증 상태**: Linux에서 빌드와 테스트를 확인했습니다. macOS와 Windows는 실행해 보지 않았고, 두 플랫폼용 clk_sim 라이브러리도 없습니다. 설치 파일은 Linux용만 만듭니다(Ubuntu 22.04, 24.04에서 설치와 실행을 확인했습니다).
+
+## 설치 파일
+
+Node나 소스 없이 다른 Linux PC에서 쓰려면 `.deb` 파일을 만듭니다. `npm run build`를 한 뒤에 실행합니다.
+
+```sh
+npm run package                 # release/clockcfg_<버전>_amd64_with-chips.deb
+npm run package -- --no-chips   # 예제 칩만 넣은 *_example-only.deb
+sudo apt install ./clockcfg_*.deb
+```
+
+- `with-chips`에는 이 PC의 `chips/`와 라이브러리가 그대로 들어갑니다. 받아도 되는 사람에게만 주고 공개된 곳에 올리지 마세요. `release/`는 git에서 제외됩니다.
+- 설치하면 앱 목록의 **Clock Configuration**이나 `clockcfg` 명령으로 실행합니다. 프로젝트와 배치는 사용자별로 `~/.config/clockcfg/`에 저장되며, 앱을 지워도 남습니다.
+- 만든 PC와 같은 CPU 종류용입니다. 필요한 glibc 버전은 애드온을 빌드한 PC에 따라 정해져 패키지에 기록됩니다.
 
 ## 환경 변수
 
