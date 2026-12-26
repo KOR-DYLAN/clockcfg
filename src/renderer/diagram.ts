@@ -14,6 +14,7 @@ import { Connection, routeAll } from './routing.js';
 import { highlightedIds, initHighlightSync } from './highlights.js';
 import {
     app,
+    bypassNote,
     chip,
     consumersOf,
     inputsOf,
@@ -609,7 +610,7 @@ export function paintDiagram(): void {
 
     const marks = highlightedIds();
     for (const [id, view] of views) {
-        setText(view.frequency, formatClock(result.freq[id]));
+        setText(view.frequency, formatClock(result.freq[id]) + bypassNote(nodeById(id)));
         view.group.classList.toggle('err', failed.has(id));
         view.group.classList.toggle('chg', marks.has(id));
     }

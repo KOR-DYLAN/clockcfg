@@ -46,3 +46,9 @@ test('values of other nodes', () => {
         '3 is not possible, only 1, 2, 4',
     );
 });
+
+test('a PLL without a known lower end: no suggestion of a few kHz', () => {
+    const pll = { type: 'pll', range: [0, 3200e6] } as unknown as ClockNode;
+    assert.equal(valueProblem(pll, 5e9)!.suggest, undefined);
+    assert.equal(valueProblem(pll, 1200e12)!.suggest, 1200e6);
+});

@@ -21,7 +21,16 @@ import { layoutChanged, pushUndo } from './layout-edit.js';
 import { dismissModal, isModalOpen } from './modal.js';
 import { openSequence } from './sequence-dialog.js';
 import { canSolve, openSolver } from './solver-dialog.js';
-import { app, consumersOf, inputsOf, isPort, limitOf, nodeById, sheetOf } from './store.js';
+import {
+    app,
+    bypassNote,
+    consumersOf,
+    inputsOf,
+    isPort,
+    limitOf,
+    nodeById,
+    sheetOf,
+} from './store.js';
 import { updateTree } from './tree-view.js';
 import { inputSelect, pllEditor, powerSwitch, valueEditor, type Editor } from './widgets.js';
 
@@ -159,11 +168,15 @@ export function updateDetail(): void {
 
     editors.forEach((e) => e.sync());
     updateCalculation(node);
-    live.frequency.textContent = formatClock(hz);
+    const bypass = bypassNote(node);
+    live.frequency.textContent = formatClock(hz) + bypass;
     live.frequency.className = messages.size ? 'bad' : '';
     if (live.usage) {
-        const percent = limit.max && hz ? `${((hz / limit.max) * 100).toFixed(1)} % of max` : '';
+        // the limits are about what the PLL makes itself
+        const percent =
+            limit.max && hz && !bypass ? `${((hz / limit.max) * 100).toFixed(1)} % of max` : '';
         live.usage.textContent = percent;
+        (live.usage.previousElementSibling as HTMLElement).hidden = live.usage.hidden = !percent;
     }
     updateStatus(node, result.errors);
     const label = live.status.previousElementSibling as HTMLElement;
@@ -219,7 +232,7 @@ function updateCalculation(node: ClockNode): void {
 
     const parts: HTMLElement[] = [];
     if (own.kind === 'bypass') {
-        parts.push(html('div', '', 'off: passes its input'));
+        parts.push(html('div', '', 'The PLL is off and passes its input on.'));
     }
     if (own.formula && own.kind !== 'stop') {
         parts.push(mathText('formula', `Fout = ${formatFormula(own.formula, names)}`));
@@ -287,10 +300,15 @@ function buildValues(node: ClockNode): HTMLDListElement {
         link.className = 'link';
         line(list, 'Input', '').append(link);
     }
-    const editor = valueEditor(node, 'done');
+    // the rate of a PLL is set in the row below, like the one of any clock
+    const editor = node.type === 'pll' ? null : valueEditor(node, 'done');
     if (editor) {
-        const mhz = node.type === 'source' || node.type === 'pll';
-        const name = mhz ? 'Set (MHz)' : node.type === 'divider' ? 'Divide by' : 'Multiply by';
+        const name =
+            node.type === 'source'
+                ? 'Set (MHz)'
+                : node.type === 'divider'
+                  ? 'Divide by'
+                  : 'Multiply by';
         line(list, name, '').append(use(editor));
     }
     if (node.type === 'pll' && app.result?.pll) {
@@ -334,11 +352,19 @@ function buildRateRow(node: ClockNode): Editor {
     input.type = 'number';
     input.step = 'any';
     input.min = '0';
-    input.placeholder = 'MHz';
+    input.placeholder = 'New rate';
     input.title = 'Target rate in MHz';
+    input.ariaLabel = `New rate of ${node.label} in MHz`;
     const message = html('div', 'ratemsg');
     /** The settings the message is about; it goes when they change. */
     let about: State | undefined;
+    /** A PLL shows its rate in the field: the settings it was filled from. */
+    let filled: State | undefined;
+    const fill = (): void => {
+        const hz = Number(app.state[node.id]);
+        input.value = hz > 0 ? String(hz / 1e6) : '';
+        filled = app.state;
+    };
 
     const show = (text: string, isError = false): void => {
         message.textContent = text;
@@ -437,6 +463,9 @@ function buildRateRow(node: ClockNode): Editor {
             } else {
                 if (commit) {
                     applyChanges(result.state!);
+                    if (node.type === 'pll') {
+                        fill();
+                    }
                 }
                 showResult(result, asked, commit);
             }
@@ -456,8 +485,11 @@ function buildRateRow(node: ClockNode): Editor {
         }
     };
 
-    row.append(input, determine, set, message);
+    row.append(input, html('span', 'unit', 'MHz'), determine, set, message);
     const sync = (): void => {
+        if (node.type === 'pll' && filled !== app.state && document.activeElement !== input) {
+            fill();
+        }
         if (about !== undefined && about !== app.state) {
             message.replaceChildren();
             about = undefined;

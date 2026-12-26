@@ -17,9 +17,12 @@ function libraryTest(name: string, chip: string, body: (app: App) => Promise<voi
     void test(`${chip}: ${name}`, () =>
         withApp({ chips, drivers: DEFAULT_PREBUILT_LIB_DIR }, async (app) => {
             if ((await app.evaluate(`t.app.chipName`)) !== chip) {
+                // the result of the chip before stays until the new one is loaded
+                await app.evaluate(`void (window.before = t.app.result)`);
                 await app.choose('#chipSel', chip);
+                await app.until(`t.app.result && t.app.result !== window.before`);
             }
-            await app.until(`t.app.chipName === '${chip}' && t.app.result`);
+            assert.equal(await app.evaluate(`t.app.chipName`), chip);
             await app.settled();
             assert.equal(await app.evaluate(`t.app.result.engine`), 'driver');
             await body(app);
@@ -83,6 +86,43 @@ describe('libraries', { concurrency: 3, skip: !installed.length && 'none install
             await app.until(`t.app.state['${gate}'] === true`);
             await app.settled();
             assert.match(await app.text('#errors'), /No errors/);
+        });
+
+        libraryTest('a PLL that is off says so, and a rate turns it on', chip, async (app) => {
+            const pll = await app.evaluate<string>(
+                `(() => {
+                    const plls = Object.keys(t.app.result.pll);
+                    return plls.find((id) => !(t.app.state[id] > 0)) ?? plls[0];
+                })()`,
+            );
+            await app.evaluate(`t.showSheet(t.sheetOf(t.node('${pll}')), '${pll}')`);
+            await app.clickOn(`t.element('${pll}').querySelector('.lbl')`, pll);
+            if (Number(await app.setting(pll)) > 0) {
+                await app.click('#detail .power');
+                await app.settled();
+            }
+            // a chipset stops the clock, or passes the input of the PLL on
+            const off = (await app.rate(pll)) > 0 ? '(bypass)' : 'off';
+            const shown = `t.element('${pll}').querySelector('.hz').textContent`;
+            const inDiagram = await app.evaluate<string>(shown);
+            assert.ok(inDiagram.endsWith(off), inDiagram);
+            const line = (await app.text('#detail .kv')).split('\n').join(' ');
+            assert.ok(line.includes(`Frequency ${inDiagram} `), line);
+            assert.doesNotMatch(line, /of max/);
+
+            // one field for the rate; it follows the setting
+            const field = `document.querySelector('.raterow input').value`;
+            assert.equal(await app.evaluate(field), '');
+            await app.fill('.raterow input', '1000');
+            await app.key('Enter');
+            await app.until(`t.app.result.freq['${pll}'] > 900e6`);
+            const rate = await app.rate(pll);
+            assert.equal(await app.setting(pll), rate);
+            assert.equal(await app.evaluate(field), String(rate / 1e6));
+            await app.until(`!${shown}.endsWith('${off}')`);
+            assert.match(await app.text('#detail .kv'), /of max/);
+            await app.click('#undoSetBtn');
+            await app.until(`${shown}.endsWith('${off}')`);
         });
 
         libraryTest('the rate of a gate can be set and taken back', chip, async (app) => {

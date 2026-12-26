@@ -17,7 +17,7 @@ import { select } from './detail.js';
 import { showSheet } from './diagram.js';
 import { button, byId, html, setStatus } from './dom.js';
 import { formatClock, formatHz } from './format.js';
-import { app, chip, nodeById, sheetOf } from './store.js';
+import { app, bypassNote, chip, nodeById, sheetOf } from './store.js';
 import { initRowDrag } from './tree-drag.js';
 import {
     inputSelect,
@@ -145,7 +145,8 @@ function buildRow(line: TreeLine): Row {
         name.style.setProperty('--depth', String(now.depth));
         twisty.classList.toggle('leaf', !parent);
         setText(rateText, formatClock(now.hz));
-        setText(rateSet, !now.hz && now.setHz ? `(${formatHz(now.setHz)})` : '');
+        const isSet = !now.hz && now.setHz ? `(${formatHz(now.setHz)})` : '';
+        setText(rateSet, isSet || bypassNote(switched));
         setText(sourceText, now.source ?? '');
         const status = STATUS[now.status];
         mark.className = 'tstate ' + now.status;

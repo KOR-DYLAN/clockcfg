@@ -93,6 +93,17 @@ export function formatFormula(formula: string, show: Show): string {
     return out;
 }
 
+/** Whether a node is a PLL that is off and passes its input on, as some chipsets do. */
+export function isBypassed(node: ClockNode, state: State, freq: Record<string, number>): boolean {
+    const hz = freq[node.id];
+    return (
+        node.type === 'pll' &&
+        !(Number(state[node.id] ?? node.default) > 0) &&
+        hz > 0 &&
+        hz === freq[node.in ?? '']
+    );
+}
+
 export interface RateStep {
     id: string;
     /** Output from the input `fin` and `values`; missing if the node does not calculate. */
@@ -155,7 +166,7 @@ function stepOf(
         }
         case 'pll': {
             if (!(setting(node) > 0)) {
-                return step(hz > 0 && hz === fin ? 'bypass' : 'stop', FIN);
+                return step(isBypassed(node, state, result.freq) ? 'bypass' : 'stop', FIN);
             }
             const info = result.pll?.[id];
             if (!(hz > 0)) {

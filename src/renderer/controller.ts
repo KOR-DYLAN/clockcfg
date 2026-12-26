@@ -69,18 +69,21 @@ function replaceState(state: State): string[] {
     return ids;
 }
 
-/** Apply changed settings: refresh the widgets, evaluate, mark the project as changed. */
-export function applyChanges(changes: State): void {
+/**
+ * Apply changed settings: refresh the widgets, evaluate, mark the project as changed. Changes with
+ * the same `key` that follow each other quickly, as when typing, are undone together.
+ */
+export function applyChanges(changes: State, key = ''): void {
     const before = app.state;
     const ids = replaceState({ ...before, ...changes });
     if (ids.length) {
-        remember(before, ids.length === 1 ? ids[0] : '');
+        remember(before, key);
     }
     settingsChanged(ids);
 }
 
 export function commitValue(id: string, value: Value): void {
-    applyChanges({ [id]: value });
+    applyChanges({ [id]: value }, id);
 }
 
 /** Replace the state (preset, project, solution) and highlight what is different. */
