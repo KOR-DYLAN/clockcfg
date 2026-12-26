@@ -12,6 +12,7 @@
 - 라이브러리 파일과 함수 이름의 접두어(`clk_sim`)가 다르면 `prebuilt/lib/prefix` 파일에 적습니다.
 - `abi_version`이 헤더의 `CLK_SIM_ABI_VERSION`과 다르면 거부합니다.
 - 라이브러리는 설정을 계속 기억하고, mux 변경 결과가 직전 주파수에 따라 달라집니다(현재 주파수를 유지하려다 분주 범위를 넘으면 `ERR`). 그래서 평가, rate 설정, 프리셋 적용은 매번 `reset()`(`init()` + 모든 SFR을 0으로)에서 시작합니다. `init()`만으로는 레지스터가 초기화되지 않습니다.
+- mux가 분주기를 거친 클럭을 받을 때도 `get_parent`가 분주기 앞의 PLL을 돌려주는 라이브러리가 있어, 실제 입력은 주파수로 구분합니다(`ClkSimSession.getSource()`).
 - 세션은 target별로 하나이며 앱이 끝날 때까지 유지합니다.
 - 로드 실패(파일 없음, 애드온 미빌드, ABI 불일치 등)는 앱을 멈추지 않고 `driver_warning`으로 보고한 뒤 내장 평가기로 계산합니다.
 
@@ -96,13 +97,15 @@ npm run chipgen -- <target> --lib-dir <dir> --out <dir>
 - PLL의 분주기는 PLL 아래에 들여 놓습니다.
 - `port: true`가 되는 클럭: PLL, PLL이나 소스를 바로 나누는 분주기, 사용하는 곳이 4개보다 많은 클럭(같은 block의 gate만 12개 이하로 쓰면 제외), 선이 다른 노드를 지나가게 되는 클럭.
 - 레지스터와 노드 한계(`limit`)는 생성하지 않습니다.
+- `chips/defaults/<target>/<preset>/`이 있으면 `preset.yaml`과 그 안의 `*.json`(클럭별 설정)을 합쳐 라이브러리에 적용한 뒤 각 노드의 `default`에 씁니다. `preset.yaml`의 `summary_log`에 Linux `clk_summary` 출력 파일을 적으면 그 값도 씁니다. 기본 preset은 `default: true`가 있는 것이고, 없으면 이름순 첫 번째입니다.
 
 ## 새 칩셋 추가하기
 
 1. 시뮬레이터에서 빌드한 `libclk_sim_<target>.so`를 `prebuilt/lib/<platform>-<arch>/`에 넣습니다(아래 참고). ABI가 바뀌었다면 `prebuilt/include/clk_sim.h`도 함께 교체합니다.
 2. `npm run chipgen -- <target>`으로 `chips/<target>/`을 생성합니다. 코드 수정은 필요 없습니다.
-3. `.prettierignore`에 생성 디렉터리를 추가합니다.
-4. `src/test/driver.test.ts`처럼 기본 상태를 평가해 오류와 note가 없는지 확인합니다.
+3. `npm test`를 실행합니다. `driver.test.ts`와 `register-sequence.test.ts`는 설치된 모든 라이브러리에 대해 기본 상태에 오류와 note가 없는지 등을 확인합니다.
+
+`.gitignore`는 `chips/`에서 예제 칩만 남기고 생성한 칩 정의, preset, 라이브러리를 제외합니다. 특정 칩에만 맞는 테스트는 `src/test/<이름>.local.test.ts`에 두면 `npm test`로 실행되지만 커밋되지 않습니다.
 
 ## 라이브러리 빌드와 교체
 
@@ -120,6 +123,7 @@ mkdir -p "$dir" && cp "$SIM_DIST"/lib/* "$dir"/
 
 ## 알려진 한계
 
+- 꺼진 PLL이 입력을 그대로 내보내는(bypass) 칩도 있지만, 내장 평가기는 꺼진 PLL을 0 Hz로 계산합니다. 드라이버를 쓰는 평가에는 영향이 없습니다.
 - EXTERNAL 노드의 입력 범위 `[0, 2 GHz]`는 라이브러리에서 읽은 값이 아니라 정한 값입니다.
 
 ## 레지스터 설정 순서
