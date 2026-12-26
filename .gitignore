@@ -7,3 +7,9 @@ projects/_autosave_*
 .claude/*
 *.log
 CLAUDE.md
+
+# chips other than the example, their libraries and tests stay on this machine
+/chips/*
+!/chips/stm32f407/
+/prebuilt/lib/
+*.local.test.ts
