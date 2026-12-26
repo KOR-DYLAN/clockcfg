@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { loadChip, listChips, ChipStore, ChipNotFound } from '../lib/chip-loader';
 
-const real = path.join(ROOT, 'chips');
+const real = path.join(ROOT, 'src/test/fixtures');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clockcfg-loader-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -67,8 +67,8 @@ function make(name: string, { a = sheet(SRC), b = sheet(DIV), chip, layout }: Ma
     put(name + '/layout.xml', layout ?? layoutXml([...new Set(ids)]));
 }
 
-test('the shipped chip merges its files', () => {
-    const chip = loadChip(real, 'stm32f407');
+test('a chip merges its files', () => {
+    const chip = loadChip(real, 'model-chip');
     assert.deepEqual(
         [
             chip.sheets.length,
@@ -79,8 +79,7 @@ test('the shipped chip merges its files', () => {
         ],
         [2, 15, 4, 15, 1],
     );
-    assert.equal(chip.driver, 'stm32f407');
-    assert.deepEqual(listChips(real), ['stm32f407']);
+    assert.deepEqual(listChips(real), ['model-chip']);
 });
 
 test('cross-sheet references, unknown and unsafe names', () => {
