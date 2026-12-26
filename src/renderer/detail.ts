@@ -8,19 +8,25 @@ import type {
     Issue,
     RateResult,
     RegisterView,
+    State,
 } from '../shared/types';
 import { calculate, formatFormula, rateSteps } from '../shared/rate-formula.js';
 import { api } from './api.js';
+import { affectedLine, changesText } from './change-text.js';
 import { applyChanges, commitValue, evaluate, paint } from './controller.js';
 import { build, setSelected, showSheet } from './diagram.js';
 import { button, byId, html, option, setStatus, svgRoot, isTyping } from './dom.js';
-import { formatClock, formatHex, formatHz } from './format.js';
+import { formatClock, formatError, formatHex, formatHz } from './format.js';
 import { layoutChanged, pushUndo } from './layout-edit.js';
 import { dismissModal, isModalOpen } from './modal.js';
 import { openSequence } from './sequence-dialog.js';
+import { canSolve, openSolver } from './solver-dialog.js';
 import { app, consumersOf, inputsOf, isPort, limitOf, nodeById, sheetOf } from './store.js';
 import { updateTree } from './tree-view.js';
 import { inputSelect, pllEditor, powerSwitch, valueEditor, type Editor } from './widgets.js';
+
+/** A relative error above this is shown as a problem. */
+const FAR_OFF = 0.05;
 
 interface FieldWidgets {
     name: string;
@@ -322,7 +328,7 @@ function buildValues(node: ClockNode): HTMLDListElement {
 }
 
 /** "Set rate": ask the chipset driver (or the solver) for a rate on this node, then apply it. */
-function buildRateRow(node: ClockNode): HTMLElement {
+function buildRateRow(node: ClockNode): Editor {
     const row = html('div', 'raterow');
     const input = html('input');
     input.type = 'number';
@@ -331,10 +337,69 @@ function buildRateRow(node: ClockNode): HTMLElement {
     input.placeholder = 'MHz';
     input.title = 'Target rate in MHz';
     const message = html('div', 'ratemsg');
+    /** The settings the message is about; it goes when they change. */
+    let about: State | undefined;
 
     const show = (text: string, isError = false): void => {
         message.textContent = text;
         message.className = isError ? 'ratemsg bad' : 'ratemsg';
+        about = app.state;
+    };
+
+    const link = (text: string, onClick: () => void): HTMLElement => {
+        const element = button(text, onClick);
+        element.className = 'link';
+        return element;
+    };
+
+    /** The search may change more than the library does for one clock. */
+    const offerSolve = (hz: number): void => {
+        if (canSolve(node.id)) {
+            const box = html('div');
+            box.append(
+                link('Find a closer rate with Solve…', () =>
+                    openSolver({ node: node.id, freq: hz }),
+                ),
+            );
+            message.append(box);
+        }
+    };
+
+    const showResult = (result: RateResult, asked: number, commit: boolean): void => {
+        const error = Math.abs(result.rate - asked) / asked;
+        const exact = Math.abs(result.rate - asked) <= 1;
+        show('');
+        const head = `${commit ? 'Set' : 'Closest'}: ${formatHz(result.rate)}`;
+        const off = exact ? '' : `, ${formatError(error)} off the ${formatHz(asked)} asked for`;
+        message.append(html('div', error > FAR_OFF ? 'bad' : 'head', head + off));
+        const add = (text: string, className = ''): void => {
+            message.append(html('div', className, text));
+        };
+        if (result.via) {
+            add(`This rate is decided by ${result.via}.`);
+        }
+        const changes = changesText(result.changes ?? []);
+        if (changes) {
+            add(`${commit ? 'Changed' : 'Would change'}: ${changes}`);
+        } else {
+            add('No setting changes.');
+        }
+        if (result.affected?.length) {
+            message.append(affectedLine(result.affected, 'head'));
+        }
+        for (const e of result.errors ?? []) {
+            add(`Error at ${e.id}: ${e.msg}`, 'bad');
+        }
+        if (result.runs === false) {
+            const box = html('div', 'head', 'The clock is off. ');
+            if (node.type === 'gate' && app.state[node.id] === false) {
+                box.append(link('Turn on', () => commitValue(node.id, true)));
+            }
+            message.append(box);
+        }
+        if (!exact) {
+            offerSolve(asked);
+        }
     };
 
     const run = async (commit: boolean): Promise<void> => {
@@ -344,15 +409,19 @@ function buildRateRow(node: ClockNode): HTMLElement {
             return;
         }
         determine.disabled = set.disabled = true;
+        const asked = Math.round(mhz * 1e6);
+        const state = app.state;
         try {
             const result = await api<RateResult>('rate', 'POST', {
                 chip: app.chipName,
-                state: app.state,
+                state,
                 node: node.id,
-                rate: Math.round(mhz * 1e6),
+                rate: asked,
                 commit,
             });
-            if (!result.ok) {
+            if (app.state !== state) {
+                show('The settings changed meanwhile: try again.', true);
+            } else if (!result.ok) {
                 show(result.error || 'cannot reach this rate', true);
                 const { suggest } = result;
                 if (suggest !== undefined) {
@@ -362,12 +431,14 @@ function buildRateRow(node: ClockNode): HTMLElement {
                             void run(commit);
                         }),
                     );
+                } else {
+                    offerSolve(asked);
                 }
-            } else if (commit) {
-                applyChanges(result.state!);
-                show(`Set: ${formatHz(result.rate)}`);
             } else {
-                show(`Closest: ${formatHz(result.rate)}`);
+                if (commit) {
+                    applyChanges(result.state!);
+                }
+                showResult(result, asked, commit);
             }
         } catch (e) {
             show((e as Error).message, true);
@@ -376,7 +447,7 @@ function buildRateRow(node: ClockNode): HTMLElement {
     };
 
     const determine = button('Determine', () => run(false));
-    determine.title = 'Show the closest rate that can be reached';
+    determine.title = 'Show the closest rate that can be reached, and what it changes';
     const set = button('Set', () => run(true));
     set.title = 'Change the settings to reach this rate';
     input.onkeydown = (event) => {
@@ -386,7 +457,13 @@ function buildRateRow(node: ClockNode): HTMLElement {
     };
 
     row.append(input, determine, set, message);
-    return row;
+    const sync = (): void => {
+        if (about !== undefined && about !== app.state) {
+            message.replaceChildren();
+            about = undefined;
+        }
+    };
+    return { element: row, sync };
 }
 
 function buildPortToggle(node: ClockNode): HTMLElement {
@@ -513,8 +590,9 @@ function buildDetail(node: ClockNode): void {
     editors = [];
     panel.replaceChildren(buildHeader(node), buildValues(node));
 
-    if (node.type !== 'gate') {
-        panel.appendChild(buildRateRow(node));
+    // a source has its own field; the selector of a clock has the rate of its input
+    if (node.type !== 'source' && !(node.type === 'mux' && node.hw && node.hw !== node.id)) {
+        panel.appendChild(use(buildRateRow(node)));
     }
     if (node.type !== 'source' && app.result?.engine === 'driver') {
         const sequence = button('Register sequence\u2026', () => openSequence(node), 'seqbtn');

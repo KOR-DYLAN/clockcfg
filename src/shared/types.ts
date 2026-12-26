@@ -357,6 +357,16 @@ export interface RateResult {
     error?: string;
     /** See `Issue`. */
     suggest?: number;
+    /** The clock that was set instead, because the node only passes it on. */
+    via?: string;
+    /** The clock really runs with this rate (its gate may be off). */
+    runs?: boolean;
+    /** Settings that change, and other running clocks that get another rate. */
+    changes?: Change[];
+    affected?: string[];
+    /** Errors that the new settings cause. */
+    errors?: Issue[];
+    /** Only with `commit`. */
     state?: State;
 }
 

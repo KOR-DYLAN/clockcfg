@@ -68,5 +68,6 @@ export function formatError(error: number): string {
     if (error < 1e-6) {
         return '< 0.0001 %';
     }
-    return (error * 100).toPrecision(2) + ' %';
+    const percent = error * 100;
+    return (percent < 99.5 ? percent.toPrecision(2) : Math.round(percent)) + ' %';
 }

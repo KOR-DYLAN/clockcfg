@@ -134,6 +134,15 @@ export class DriverSession {
         return this.sim.setRate(this.id(name), hz)[0];
     }
 
+    /** Asks for the rate: the capabilities of a node do not tell it for every gate. */
+    canSetRate(name: string, hz: number): boolean {
+        if (!this.has(name)) {
+            return false;
+        }
+        const [status] = this.determineRate(name, hz);
+        return status !== CLK_SIM_NOTSUP && status !== CLK_SIM_NODE;
+    }
+
     determineRate(name: string, hz: number): [number, number] {
         const [status, response] = this.sim.determineRate(this.id(name), { rate: hz });
         return [status, response.rate];
@@ -908,6 +917,37 @@ export interface DriverRate {
     error?: string;
     suggest?: number;
     state?: State;
+}
+
+/**
+ * The node whose rate decides the rate of `id`: the clock a divider belongs to, or for a gate that
+ * only passes its input on, the first one before it that can be set. Undefined if there is none.
+ */
+export function rateNode(
+    chip: Chip,
+    session: DriverSession,
+    id: string,
+    hz: number,
+): string | undefined {
+    const byId = new Map(chip.nodes.map((n) => [n.id, n]));
+    let node = byId.get(id);
+    if (node?.type === 'divider') {
+        return hwOf(node);
+    }
+    if (node?.type !== 'gate') {
+        return id;
+    }
+    const seen = new Set<string>();
+    while (node && node.type !== 'source' && !seen.has(node.id)) {
+        seen.add(node.id);
+        const hw = hwOf(node);
+        if (session.canSetRate(hw, hz)) {
+            return hw;
+        }
+        // which input a mux takes is not decided here
+        node = node.in === undefined ? undefined : byId.get(node.in);
+    }
+    return undefined;
 }
 
 /** determine-rate (commit=false) or set-rate (commit=true) for one node on top of `state`. */
