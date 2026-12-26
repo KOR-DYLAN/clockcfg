@@ -37,6 +37,7 @@ export function renderProjectName(): void {
     }
     const name = byId('projName');
     name.textContent = app.project || 'Untitled';
+    name.title = `Current project: ${name.textContent}`;
     name.classList.toggle('dirty', isDirty());
 }
 

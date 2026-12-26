@@ -22,11 +22,11 @@
                 <button id="saveProjBtn" title="Save settings (Ctrl+S)">Save</button>
                 <button id="saveAsBtn" title="Save settings under a new name">Save as</button>
             </span>
-            <span class="btns">
+            <span class="btns" data-fold="3">
                 <button id="undoSetBtn" disabled title="Undo a setting (Ctrl+Z)">Undo</button>
                 <button id="redoSetBtn" disabled title="Redo (Ctrl+Y)">Redo</button>
             </span>
-            <span class="btns">
+            <span class="btns" data-fold="1">
                 <button id="loadMemBtn" title="Settings from a dump of the clock registers">
                     Load memory
                 </button>
@@ -36,12 +36,25 @@
             </span>
             <button
                 id="compareBtn"
+                data-fold="2"
                 title="Compare these settings with a project, a preset or a dump"
             >
                 Compare
             </button>
             <button id="solveBtn" title="Find settings for target frequencies">Solve</button>
-            <span id="status" role="status"></span>
+            <span id="more">
+                <button
+                    id="moreBtn"
+                    hidden
+                    title="More"
+                    aria-label="More"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                >
+                    &hellip;
+                </button>
+                <div id="moreMenu" role="menu" aria-label="More" hidden></div>
+            </span>
             <button id="errorBadge" hidden></button>
         </header>
         <main>
@@ -134,6 +147,7 @@
                 <ul id="notes"></ul>
             </aside>
         </main>
+        <footer id="status" role="status"></footer>
         <div id="modal" hidden>
             <div class="mbox" role="dialog" aria-modal="true" aria-labelledby="mTitle">
                 <h3 id="mTitle"></h3>

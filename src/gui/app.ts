@@ -161,11 +161,12 @@ export class App {
         await this.until(`document.querySelector('#canvas .node')`, 'a diagram', START_MS);
         await this.evaluate(`(async () => {
             const base = document.querySelector('script[type=module]').src.replace(/[^/]*$/, '');
-            const [store, diagram] = await Promise.all(
-                ['store.js', 'diagram.js'].map((name) => import(base + name)));
+            const [store, diagram, control, detail, dom] = await Promise.all(
+                ['store.js', 'diagram.js', 'controller.js', 'detail.js', 'dom.js'].map((name) => import(base + name)));
             window.t = { app: store.app, sheetOf: store.sheetOf, sheets: store.sheets,
                 node: store.nodeById, element: diagram.nodeElement,
-                boxes: diagram.nodeBoxes, showSheet: diagram.showSheet };
+                boxes: diagram.nodeBoxes, showSheet: diagram.showSheet,
+                commit: control.commitValue, select: detail.select, setStatus: dom.setStatus };
         })()`);
         await this.settled();
     }
@@ -287,6 +288,16 @@ export class App {
             e.value = ${JSON.stringify(value)};
             e.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
+    }
+
+    /** Another size of the page, as if the window were resized. */
+    async resize(width: number, height: number): Promise<void> {
+        const size = { width, height, deviceScaleFactor: 1, mobile: false };
+        await this.send('Emulation.setDeviceMetricsOverride', size);
+        await this.until(`innerWidth === ${width}`);
+        // the page reacts before it is drawn
+        await this.evaluate(`new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
     }
 
     async screenshot(file: string): Promise<void> {
