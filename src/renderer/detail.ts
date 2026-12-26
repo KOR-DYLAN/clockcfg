@@ -16,7 +16,7 @@ import { build, setSelected, showSheet } from './diagram.js';
 import { button, byId, html, option, setStatus, svgRoot, isTyping } from './dom.js';
 import { formatClock, formatHex, formatHz } from './format.js';
 import { layoutChanged, pushUndo } from './layout-edit.js';
-import { closeModal, isModalOpen } from './modal.js';
+import { dismissModal, isModalOpen } from './modal.js';
 import { openSequence } from './sequence-dialog.js';
 import { app, consumersOf, inputsOf, isPort, limitOf, nodeById, sheetOf } from './store.js';
 import { updateTree } from './tree-view.js';
@@ -87,7 +87,7 @@ export function initDetail(): void {
             return;
         }
         if (isModalOpen()) {
-            closeModal();
+            dismissModal();
         } else if (!isTyping(event.target)) {
             select(null);
         }

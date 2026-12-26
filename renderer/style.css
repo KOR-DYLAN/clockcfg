@@ -205,6 +205,20 @@ main {
     color: var(--err);
     margin-bottom: 6px;
 }
+#errors .effect {
+    color: var(--mute);
+    font-size: 12px;
+}
+#errorBadge {
+    background: var(--err);
+    border-color: var(--err);
+    color: var(--card);
+    font-weight: 600;
+    white-space: nowrap;
+}
+#errorBadge[hidden] {
+    display: none;
+}
 #errors li.none {
     color: var(--ok);
 }
@@ -333,6 +347,13 @@ main {
 .node.chg .hz {
     fill: #c77800;
     font-weight: 700;
+}
+/* an error shows through every other mark */
+.node.err:is(.chg, .hl, .trace) .box {
+    stroke: var(--err);
+}
+.node.err.chg .hz {
+    fill: var(--err);
 }
 .node foreignObject select,
 .node foreignObject input {
@@ -1342,4 +1363,9 @@ tr[aria-expanded='false'] .twisty::before {
     padding-left: 18px;
     overflow: auto;
     font-size: 12px;
+}
+.mbox .memkeep {
+    margin-right: auto;
+    align-self: center;
+    color: var(--err);
 }
