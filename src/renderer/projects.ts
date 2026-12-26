@@ -4,13 +4,15 @@
 import type { Project, ProjectInfo, SaveResult, State } from '../shared/types';
 import { api } from './api.js';
 import { applyStateWithHighlight } from './controller.js';
-import { button, byId, html, setStatus } from './dom.js';
+import { button, byId, html, saveFile, setStatus } from './dom.js';
 import { loadChip } from './loader.js';
 import { closeModal, openModal } from './modal.js';
 import { app, chip } from './store.js';
 
 const PROJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const AUTOSAVE_DELAY = 400;
+/** A project has some 100 kB; anything far bigger is not one. */
+const MAX_FILE = 20e6;
 
 /* ---- changed or not ------------------------------------------------------------------------- */
 
@@ -81,6 +83,7 @@ const warningText = (warnings: { id: string; msg: string }[]): string =>
 export async function restoreSettings(preset?: Project): Promise<void> {
     app.project = null;
     app.savedSnapshot = null;
+    app.suggestedName = '';
 
     let source = preset;
     const restored = !preset;
@@ -114,6 +117,7 @@ export async function restoreSettings(preset?: Project): Promise<void> {
 /** Same chip: swap the values in place. */
 function applySettings(name: string | null, state: State): void {
     app.project = name;
+    app.suggestedName = '';
     app.savedSnapshot = name ? snapshot(state) : null;
     applyStateWithHighlight(state);
 }
@@ -171,6 +175,60 @@ async function openProject(name: string): Promise<void> {
         setStatus(`opened ${name}${warningText(project.warnings || [])}`);
     } catch (e) {
         setStatus('open failed: ' + (e as Error).message, true);
+    }
+}
+
+/* ---- files to give to others ---------------------------------------------------------------- */
+
+/** The settings as they are now, saved or not. */
+async function exportFile(): Promise<void> {
+    const { text } = await api<{ text: string }>('project-export', 'POST', {
+        chip: app.chipName,
+        state: app.state,
+    });
+    saveFile(`${app.project || app.suggestedName || app.chipName}.json`, text);
+}
+
+/** A project name out of a file name; empty if nothing usable is left. */
+function nameFrom(file: string): string {
+    const name = file
+        .replace(/\.[^.]*$/, '')
+        .replace(/[^A-Za-z0-9_-]+/g, '_')
+        .replace(/^[_-]+|_+$/g, '');
+    return name.slice(0, 64);
+}
+
+/** What could not be taken from the file as it is. */
+function showDifferences(file: string, warnings: Project['warnings']): void {
+    openModal('Not everything fits', (body) => {
+        const intro = `"${file}" was made for another version of this chip description. Check these:`;
+        const list = html('ul', 'difflist');
+        list.append(...warnings.map((w) => html('li', '', w.id ? `${w.id}: ${w.msg}` : w.msg)));
+        const actions = html('div', 'acts');
+        actions.append(button('Close', closeModal));
+        body.append(html('p', 'msg', intro), list, actions);
+    });
+}
+
+/** The settings of a file, without a name yet: no project here is overwritten by it. */
+async function importFile(file: File): Promise<void> {
+    if (file.size > MAX_FILE) {
+        throw new Error('not a clockcfg project file');
+    }
+    const project = await api<Project>('project-import', 'POST', { text: await file.text() });
+    closeModal();
+    if (project.chip === app.chipName) {
+        applySettings(null, project.state);
+    } else {
+        byId<HTMLSelectElement>('chipSel').value = project.chip;
+        await loadChip(project.chip, project);
+    }
+    app.suggestedName = nameFrom(file.name);
+    // the file may be gone the next time: keep the settings with the session
+    stateChanged();
+    setStatus(`opened ${file.name}: "Save as" keeps it as a project`);
+    if (project.warnings.length) {
+        showDifferences(file.name, project.warnings);
     }
 }
 
@@ -235,9 +293,36 @@ async function showOpenList(): Promise<void> {
             body.appendChild(html('p', 'msg', 'No saved projects yet. Use "Save as" first.'));
         }
         body.append(...list.map(projectRow));
+        const message = html('p', 'msg bad');
+        message.setAttribute('role', 'alert');
+        const take = (files: FileList | null): void => {
+            const file = files?.[0];
+            if (file) {
+                importFile(file).catch((e: Error) => {
+                    message.textContent = `${file.name}: ${e.message}`;
+                });
+            }
+        };
+        const picker = html('input');
+        picker.type = 'file';
+        picker.accept = '.json';
+        picker.hidden = true;
+        picker.onchange = () => {
+            take(picker.files);
+            // the same file can be chosen again
+            picker.value = '';
+        };
+        body.ondragover = (event) => event.preventDefault();
+        body.ondrop = (event) => {
+            event.preventDefault();
+            take(event.dataTransfer?.files ?? null);
+        };
+
         const actions = html('div', 'acts');
-        actions.appendChild(button('Close', closeModal));
-        body.appendChild(actions);
+        const file = button('Open file\u2026', () => picker.click(), 'first');
+        file.title = 'A project file from someone else; it can also be dropped here';
+        actions.append(file, button('Close', closeModal));
+        body.append(message, picker, actions);
     });
 }
 
@@ -252,7 +337,7 @@ async function showSaveAs(): Promise<void> {
     openModal('Save project as', (body) => {
         const input = html('input');
         input.type = 'text';
-        input.value = app.project || '';
+        input.value = app.project || app.suggestedName;
         input.placeholder = 'name (letters, digits, _ -)';
         input.spellcheck = false;
         const message = html('p', 'msg', '');
@@ -298,7 +383,17 @@ async function showSaveAs(): Promise<void> {
         };
 
         const actions = html('div', 'acts');
-        actions.append(button('Cancel', closeModal), save);
+        const file = button(
+            'Export file\u2026',
+            () => {
+                exportFile()
+                    .then(closeModal)
+                    .catch((e: Error) => complain('Export failed: ' + e.message));
+            },
+            'first',
+        );
+        file.title = 'Give these settings to someone else; "Open" reads the file';
+        actions.append(file, button('Cancel', closeModal), save);
         body.append(input, message, actions);
     });
 }

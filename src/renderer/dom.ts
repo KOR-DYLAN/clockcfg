@@ -54,6 +54,15 @@ export function option(value: string | number, text = String(value)): HTMLOption
     return element;
 }
 
+/** The system asks where to put the file. */
+export function saveFile(name: string, content: BlobPart): void {
+    const link = html('a');
+    link.href = URL.createObjectURL(new Blob([content]));
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 /** The line at the bottom of the window. */
 export function setStatus(text: string, isError = false): void {
     const status = byId('status');

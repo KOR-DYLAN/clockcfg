@@ -40,6 +40,8 @@ export const app = {
     project: null as string | null,
     /** Settings as last saved to that project. */
     savedSnapshot: null as string | null,
+    /** Name for the settings of an opened file, offered by "Save as". */
+    suggestedName: '',
     /** Last applied `chips/defaults/...` preset id (runtime). */
     presetId: null as string | null,
 };

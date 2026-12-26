@@ -282,6 +282,13 @@ export class App {
         await this.evaluate(`${field}.dispatchEvent(new Event('change', { bubbles: true }))`);
     }
 
+    /** Files for a file field, as if they were picked in the dialog of the system. */
+    async pick(selector: string, ...files: string[]): Promise<void> {
+        const { root } = await this.send('DOM.getDocument');
+        const { nodeId } = await this.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+        await this.send('DOM.setFileInputFiles', { nodeId, files });
+    }
+
     async choose(selector: string, value: string): Promise<void> {
         await this.evaluate(`(() => {
             const e = document.querySelector(${JSON.stringify(selector)});

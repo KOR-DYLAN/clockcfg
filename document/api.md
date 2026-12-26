@@ -25,6 +25,8 @@
 | GET | `project/<name>` | 프로젝트를 열어 칩 정의에 맞게 정규화한 상태를 반환 |
 | PUT | `project/<name>` | 프로젝트 저장 |
 | DELETE | `project/<name>` | 프로젝트 삭제 |
+| POST | `project-export` | 설정을 프로젝트 파일의 글로 바꿈. 요청 `{chip, state}`, 응답 `{text}` |
+| POST | `project-import` | 프로젝트 파일의 글을 읽음. 요청 `{text}`, 응답은 `project/<name>`과 같고 이름은 비어 있음. 저장하지 않으며, 파일에 없는 설정도 `warnings`에 넣음 |
 | GET | `autosave/<chip>` | 해당 칩의 마지막 세션 (없으면 `404`) |
 | PUT | `autosave/<chip>` | 마지막 세션 저장 |
 | GET | `layout/<name>` | 저장된 노드 배치. 없으면 `404` |
