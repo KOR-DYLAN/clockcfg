@@ -8,6 +8,8 @@ import { app } from './store.js';
 const MIN_ZOOM = 0.05;
 /** Opening a sheet does not zoom out further than this: the nodes would be unreadable. */
 const MIN_OPEN_ZOOM = 0.5;
+/** Below this the nodes show only their name and rate, in large letters. */
+const BRIEF_ZOOM = 0.5;
 const MAX_ZOOM = 2;
 const STEP = 1.25;
 /** Size of the background dot grid at 100% (style.css). */
@@ -22,6 +24,9 @@ const PAD = 24;
 let extent = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 
 const clamp = (zoom: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+
+/** The nodes have no controls now: the panel changes them. */
+export const isBrief = (): boolean => app.zoom < BRIEF_ZOOM;
 
 /** Unchanged size: nothing to do (this runs on every frame while a node is dragged). */
 let applied = '';
@@ -41,6 +46,8 @@ function apply(): void {
     canvas.setAttribute('viewBox', `${vx} ${vy} ${width} ${height}`);
     canvas.setAttribute('width', String(width * app.zoom));
     canvas.setAttribute('height', String(height * app.zoom));
+
+    canvas.classList.toggle('brief', isBrief());
 
     const wrap = byId('canvasWrap');
     const grid = GRID * app.zoom;
