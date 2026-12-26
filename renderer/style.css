@@ -1336,6 +1336,56 @@ tr[aria-expanded='false'] .twisty::before {
     width: auto;
 }
 
+/* compare dialog */
+.cmppick,
+.cmpbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.cmppick select {
+    flex: 1;
+    min-width: 0;
+}
+.cmpbar .btns {
+    flex: none;
+}
+.cmplist {
+    height: 46vh;
+    overflow: auto;
+    border-top: 1px solid var(--line);
+}
+.cmp {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+.cmp th {
+    position: sticky;
+    top: 0;
+    background: var(--card);
+    color: var(--mute);
+    font-weight: 600;
+    text-align: left;
+}
+.cmp th,
+.cmp td {
+    padding: 4px 8px 4px 0;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+.cmp td:last-child {
+    text-align: right;
+    white-space: nowrap;
+}
+.cmp th:last-child {
+    text-align: right;
+}
+.cmp td button:not(.link) {
+    padding: 1px 8px;
+}
+
 /* memory dialogs */
 .mbox .memtext {
     box-sizing: border-box;

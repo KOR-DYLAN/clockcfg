@@ -9,12 +9,12 @@ import { nodeById } from './store.js';
 const NAMES_SHOWN = 6;
 
 /** The setting of a PLL or an oscillator is its rate. */
-function settingText(id: string, value: Value | null): string {
+export function settingText(id: string, value: Value | null): string {
     const type = nodeById(id)?.type;
     if (typeof value === 'number' && (type === 'pll' || type === 'source')) {
         return value > 0 ? formatHz(value) : 'off';
     }
-    return formatValue(value);
+    return typeof value === 'boolean' ? (value ? 'on' : 'off') : formatValue(value);
 }
 
 export const changesText = (changes: Change[]): string =>
