@@ -118,6 +118,8 @@ test('bad names and requests', () => {
         ['GET', 'chip/..', undefined, 404],
         ['GET', 'project/_autosave_x', undefined, 400],
         ['PUT', 'project/a.b', {}, 400],
+        // a device for Windows
+        ['PUT', 'project/Con', {}, 400],
         ['GET', 'project/a/b', undefined, 404],
         ['POST', 'evaluate', {}, 400],
         ['POST', 'decode', { chip: 'demo', register: 'X', value: 0 }, 400],

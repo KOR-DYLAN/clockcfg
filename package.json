@@ -1,12 +1,13 @@
 {
   "name": "clockcfg",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "Clock tree configuration tool",
   "main": "dist/node/main/main.js",
   "scripts": {
     "build": "npm run build:addon && npm run build:ts",
     "build:addon": "node-gyp rebuild --directory native",
+    "build:addon:win": "sh scripts/build-addon-win.sh",
     "build:ts": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.node.json && tsc -p tsconfig.renderer.json",
     "chipgen": "npm run build:ts && node dist/node/tools/chipgen.js",
     "start": "npm run build:ts && electron .",

@@ -24,9 +24,18 @@ export const CLK_SIM_PARAM_F_RATIO = 1;
 /** The parameter belongs to the spread spectrum modulation. */
 export const CLK_SIM_PARAM_F_SPREAD = 2;
 
-export const CLK_SIM_LIB_PREFIX = process.platform === 'win32' ? 'clk_sim_' : 'libclk_sim_';
-export const CLK_SIM_LIB_EXT =
-    process.platform === 'win32' ? '.dll' : process.platform === 'darwin' ? '.dylib' : '.so';
+/** File names of the libraries, before and after the target. */
+function libraryAffixes(platform: string): [prefix: string, ending: string] {
+    if (platform === 'win32') {
+        return ['clk_sim_', '.dll'];
+    }
+    return ['libclk_sim_', platform === 'darwin' ? '.dylib' : '.so'];
+}
+
+export function clkSimFileName(target: string, platform: string = process.platform): string {
+    const [prefix, ending] = libraryAffixes(platform);
+    return prefix + target.toLowerCase() + ending;
+}
 
 /** Node's names of this platform and CPU, e.g. "linux-x64", "linux-arm64", "win32-x64". */
 export const CLK_SIM_PLATFORM = `${process.platform}-${process.arch}`;
@@ -42,11 +51,15 @@ export const DEFAULT_CLK_SIM_ADDON = path.join(
 );
 
 /** Targets with a library in `dir`. */
-export function listClkSimTargets(dir: string = DEFAULT_PREBUILT_LIB_DIR): string[] {
+export function listClkSimTargets(
+    dir: string = DEFAULT_PREBUILT_LIB_DIR,
+    platform: string = process.platform,
+): string[] {
+    const [prefix, ending] = libraryAffixes(platform);
     const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
     return files
-        .filter((f) => f.startsWith(CLK_SIM_LIB_PREFIX) && f.endsWith(CLK_SIM_LIB_EXT))
-        .map((f) => f.slice(CLK_SIM_LIB_PREFIX.length, -CLK_SIM_LIB_EXT.length))
+        .filter((f) => f.startsWith(prefix) && f.endsWith(ending))
+        .map((f) => f.slice(prefix.length, -ending.length))
         .sort();
 }
 
@@ -472,10 +485,7 @@ export class ClkSimStore {
     ) {}
 
     fileFor(target: string): string {
-        return path.join(
-            this.dir,
-            `${CLK_SIM_LIB_PREFIX}${target.toLowerCase()}${CLK_SIM_LIB_EXT}`,
-        );
+        return path.join(this.dir, clkSimFileName(target));
     }
 
     open(target: string): ClkSimOpenResult {

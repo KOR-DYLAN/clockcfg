@@ -63,13 +63,15 @@ npm run chipgen    # 선택: clk_sim 라이브러리에서 칩 정의 다시 생
 - Linux: `sudo apt install build-essential python3` (Debian/Ubuntu)
 - WSL: WSLg가 있으면 그대로 창이 뜹니다.
 - macOS: `xcode-select --install`
-- Windows: Visual Studio의 "C++를 사용한 데스크톱 개발" 워크로드
+- Windows: Visual Studio의 "C++를 사용한 데스크톱 개발" 워크로드. 명령은 같습니다. 실행만 할 때는 아래의 Windows용 `.zip`이면 됩니다.
 
-> **검증 상태**: Linux에서 빌드와 테스트를 확인했습니다. macOS와 Windows는 실행해 보지 않았고, 두 플랫폼용 clk_sim 라이브러리도 없습니다. 설치 파일은 Linux용만 만듭니다(Ubuntu 22.04, 24.04에서 설치와 실행을 확인했습니다).
+> **검증 상태**: Linux에서 빌드와 테스트를 확인했습니다. 설치 파일은 Ubuntu 22.04, 24.04에서 설치와 실행을 확인했습니다. Windows용은 Linux에서 만들어 Wine으로 모든 테스트를 돌렸고, 실제 Windows에서는 아직 실행해 보지 않았습니다. Windows에서 Visual Studio로 직접 빌드하는 것과 macOS도 확인하지 않았습니다.
 
 ## 설치 파일
 
-Node나 소스 없이 다른 Linux PC에서 쓰려면 `.deb` 파일을 만듭니다. `npm run build`를 한 뒤에 실행합니다.
+Node나 소스 없이 다른 PC에서 쓰려면 Linux용 `.deb`나 Windows용 `.zip`을 만듭니다. 둘 다 Linux에서 만들며, `npm run build`를 한 뒤에 실행합니다.
+
+### Linux
 
 ```sh
 npm run package                 # release/clockcfg_<버전>_amd64_with-chips.deb
@@ -80,6 +82,24 @@ sudo apt install ./clockcfg_*.deb
 - `with-chips`에는 이 PC의 `chips/`와 라이브러리가 그대로 들어갑니다. 받아도 되는 사람에게만 주고 공개된 곳에 올리지 마세요. `release/`는 git에서 제외됩니다.
 - 설치하면 앱 목록의 **Clock Configuration**이나 `clockcfg` 명령으로 실행합니다. 프로젝트와 배치는 사용자별로 `~/.config/clockcfg/`에 저장되며, 앱을 지워도 남습니다.
 - 만든 PC와 같은 CPU 종류용입니다. 필요한 glibc 버전은 애드온을 빌드한 PC에 따라 정해져 패키지에 기록됩니다.
+
+### Windows
+
+```sh
+sudo apt install gcc-mingw-w64-x86-64 zip unzip   # 처음 한 번
+npm run build:addon:win                           # native/win32-x64/. 애드온 소스가 바뀌었을 때만
+npm run package -- --windows                      # release/clockcfg_<버전>_win-x64_with-chips.zip
+npm run package -- --windows --no-chips           # 예제 칩만 넣은 *_example-only.zip
+```
+
+- 처음 만들 때 Windows용 Electron(약 160 MB)을 GitHub에서 내려받아 체크섬을 확인하고 `node_modules/.cache/`에 보관합니다.
+- 칩 라이브러리는 `prebuilt/lib/win32-x64/clk_sim_<칩>.dll`입니다. 만드는 방법은 [driver-api.md](document/driver-api.md)에 있습니다. DLL이 없는 칩은 내장 모델로 계산합니다.
+- 쓰는 PC에서는 압축을 풀고 `clockcfg\clockcfg.exe`를 실행합니다. 설치나 관리자 권한은 필요 없습니다. 64비트 Windows 10 이상이 필요합니다.
+- 서명하지 않은 프로그램이라 처음 실행할 때 SmartScreen 경고가 나올 수 있습니다. **추가 정보 → 실행**을 누릅니다.
+- 프로젝트와 배치는 `%APPDATA%\clockcfg\`에 저장됩니다. 새 버전은 이전 폴더를 지우고 새로 풀면 되고, 저장한 프로젝트는 남습니다.
+
+### 새 버전
+
 - 새 버전은 `npm version <버전> --no-git-tag-version`으로 번호를 올리고 [CHANGELOG.md](CHANGELOG.md)에 바뀐 점을 적은 뒤 만듭니다. 설치된 PC에서는 같은 방법으로 덮어 설치하면 됩니다.
 
 ## 환경 변수

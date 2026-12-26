@@ -53,6 +53,9 @@
   - `libraries.test.ts`: `chips/`와 라이브러리가 있는 모든 칩. 칩 이름이나 노드 이름을 쓰지 않습니다. 없으면 건너뜁니다.
   - 실패하면 그 순간의 화면을 임시 디렉터리에 PNG로 남기고 경로를 출력합니다. 페이지의 예외나 `console.error`도 실패입니다.
 - `npm run package`: 설치 파일을 만듭니다(`src/tools/package.ts`). 새 도구 없이 `node_modules`의 Electron과 시스템의 `dpkg-deb`를 씁니다. 앱은 `resources/app/`에 저장소와 같은 구조로 들어가므로 경로 계산이 같습니다. 테스트와 개발용 파일은 넣지 않습니다. 풀어낸 패키지를 GUI 테스트로 검사하려면 `CLOCKCFG_APP=<풀어낸 곳>/opt/clockcfg/clockcfg npm run test:gui`를 실행합니다.
+- `npm run package -- --windows`: Windows용 `.zip`을 만듭니다. Electron은 `node_modules`와 같은 버전의 Windows용을 받아 씁니다.
+- `npm run build:addon:win`: Windows용 애드온을 MinGW로 만듭니다(`scripts/build-addon-win.sh`). Node-API 함수는 애드온을 불러온 프로그램(`clockcfg.exe`)에서 찾습니다(`native/mingw_host.c`).
+- Windows용을 Linux에서 검사하려면 Wine 12 이상에서 Windows용 Node로 테스트를 실행합니다. GUI 테스트에는 `CLOCKCFG_APP`과 `CLOCKCFG_APP_ARGS="--no-sandbox --disable-gpu"`를 줍니다. Wine 10에서는 Electron이 창을 만들지 못하고 멈춥니다.
 - `npm run build:addon`: node-gyp로 `native/`를 빌드합니다. Node-API라서 Node와 Electron에서 같은 바이너리를 씁니다.
 - 칩셋 드라이버(clk_sim 라이브러리)는 빌드하지 않고 `prebuilt/lib/<platform>-<arch>/`의 파일을 씁니다.
 - `npm run chipgen -- <target>...`: clk_sim 라이브러리에서 칩 정의를 생성합니다.
@@ -62,5 +65,5 @@
 - RCC 초기화 코드 생성이 없습니다.
 - 저장소에는 칩 정의와 clk_sim 라이브러리가 들어 있지 않습니다. 테스트는 `src/test/fixtures/model-chip/`을 씁니다.
 - chipgen으로 생성한 칩 정의에는 레지스터와 노드 한계가 없습니다.
-- 설치 파일은 Linux용 `.deb`뿐입니다. Windows와 macOS에는 칩 라이브러리가 없습니다.
-- macOS와 Windows는 아직 실행 검증을 하지 않았습니다.
+- 설치 파일은 Linux용 `.deb`와 Windows용 `.zip`입니다. macOS용은 없습니다.
+- Windows용은 Wine에서만 검증했습니다. 실제 Windows와 macOS에서는 아직 실행하지 않았습니다.

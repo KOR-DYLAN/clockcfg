@@ -1,6 +1,7 @@
 /*
  * Runs the real application for a test: starts it, sends keys and clicks, looks at the page.
- * Chromium's debugging protocol over a pipe does that, so nothing has to be installed for it.
+ * Chromium's debugging protocol does that, so nothing has to be installed for it: over a pipe, or
+ * on Windows, where a program does not simply inherit one, over a port of this computer.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +18,7 @@ export const EXAMPLE_CHIPS = path.join(ROOT, 'src', 'test', 'fixtures');
 const START_MS = 30_000;
 const WAIT_MS = 10_000;
 const POLL_MS = 25;
+const USE_PORT = process.platform === 'win32';
 
 const KEYS: Record<string, number> = {
     Tab: 9,
@@ -65,14 +67,17 @@ export class App {
     private running = true;
     private sequence = 0;
     private session?: string;
+    private socket?: WebSocket;
+    private readonly userData: string;
 
     constructor(options: Options, data: string) {
+        this.userData = path.join(data, 'user');
         // the path of the executable, outside of Electron
         const electron = PACKAGED ?? (require('electron') as unknown as string);
         const args = [
             ...(PACKAGED ? [] : [ROOT]),
-            '--remote-debugging-pipe',
-            `--user-data-dir=${path.join(data, 'user')}`,
+            USE_PORT ? '--remote-debugging-port=0' : '--remote-debugging-pipe',
+            `--user-data-dir=${this.userData}`,
             '--force-device-scale-factor=1',
             // without a screen, and with one of a known size
             ...(process.platform === 'linux'
@@ -83,6 +88,8 @@ export class App {
                       '--screen-info={1600x1000}',
                   ]
                 : []),
+            // e.g. what Wine needs to run the one for Windows
+            ...(process.env.CLOCKCFG_APP_ARGS?.split(' ') ?? []),
         ];
         const env: NodeJS.ProcessEnv = {
             ...process.env,
@@ -91,9 +98,16 @@ export class App {
             CLOCKCFG_DATA: data,
         };
         delete env.ELECTRON_RUN_AS_NODE;
+        // of the last run with the same data
+        fs.rmSync(path.join(this.userData, 'DevToolsActivePort'), { force: true });
         this.process = spawn(electron, args, {
             env,
-            stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+            stdio: [
+                'ignore',
+                'ignore',
+                'ignore',
+                ...(USE_PORT ? [] : ['pipe' as const, 'pipe' as const]),
+            ],
         });
         this.exited = new Promise((done) => {
             const end = (): void => {
@@ -105,6 +119,9 @@ export class App {
             this.process.on('exit', end);
             this.process.on('error', end);
         });
+        if (USE_PORT) {
+            return;
+        }
         // writing to an app that has just ended
         this.pipe(3).on('error', () => {});
 
@@ -116,6 +133,32 @@ export class App {
             rest = parts.pop()!;
             parts.forEach((part) => this.receive(JSON.parse(part) as Answer));
         });
+    }
+
+    /** The application writes the port it took to a file. */
+    private async connect(limit: number): Promise<void> {
+        const file = path.join(this.userData, 'DevToolsActivePort');
+        let address: string[] = [];
+        while (address.length < 2) {
+            assert.ok(this.running && Date.now() < limit, 'the app did not start');
+            await sleep(POLL_MS);
+            address = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n') : [];
+        }
+        const socket = new WebSocket(`ws://127.0.0.1:${address[0].trim()}${address[1].trim()}`);
+        socket.onmessage = ({ data }) => this.receive(JSON.parse(String(data)) as Answer);
+        await new Promise((done, failed) => {
+            socket.onopen = done;
+            socket.onerror = failed;
+        });
+        this.socket = socket;
+    }
+
+    private write(message: string): void {
+        if (this.socket) {
+            this.socket.send(message);
+        } else {
+            this.pipe(3).write(message + '\0');
+        }
     }
 
     private pipe(fd: number): Writable {
@@ -141,7 +184,7 @@ export class App {
         const answer = await new Promise<Answer>((done) => {
             this.waiting.set(id, done);
             const { session: sessionId } = this;
-            this.pipe(3).write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+            this.write(JSON.stringify({ id, method, params, sessionId }));
         });
         assert.ok(!answer.error, `${method}: ${answer.error?.message}`);
         return answer.result;
@@ -150,6 +193,9 @@ export class App {
     /** Until the first chip is on the screen. */
     async start(): Promise<void> {
         const limit = Date.now() + START_MS;
+        if (USE_PORT) {
+            await this.connect(limit);
+        }
         let page: { targetId: string } | undefined;
         while (!page) {
             assert.ok(Date.now() < limit, 'no window');
