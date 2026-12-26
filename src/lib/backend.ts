@@ -157,6 +157,7 @@ export function createBackend(config: BackendConfig): Request {
         return {
             ...chip,
             default_state: defaultState(chip),
+            ...(session && { limits: session.limits(chip) }),
             presets: presetCatalog(chip),
             engine: session
                 ? { kind: 'driver', driver: session.name }

@@ -4,7 +4,7 @@
 import type { ClockNode } from '../shared/types';
 import { select } from './detail.js';
 import { byId, option, svg, svgRoot } from './dom.js';
-import { formatClock, formatLimit } from './format.js';
+import { formatClock, formatHz, formatLimit } from './format.js';
 import { dragStart, setEditing } from './layout-edit.js';
 import { CELL_TRUNK_X, isCompactMux } from '../shared/node-layout.js';
 import { clusters, isPllDivider, pllCells } from '../shared/structure.js';
@@ -325,9 +325,9 @@ function buildNode(node: ClockNode, layer: SVGGElement): void {
     const limitText = svg('text', { class: 'lim', x: geometry.width - 6, y }, group);
     const limit = limitOf(node);
     limitText.textContent = formatLimit(limit);
-    if (limit) {
-        svg('title', {}, limitText).textContent = 'Allowed clock: ' + formatLimit(limit);
-    }
+    const end = (hz?: number): string => (hz === undefined ? 'unknown' : formatHz(hz));
+    svg('title', {}, limitText).textContent =
+        `Min clock: ${end(limit.min)}\nMax clock: ${end(limit.max)}`;
 
     // inputs: a wire, or a tag for ports and other sheets
     const pin = (y: number): void => {

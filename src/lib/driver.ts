@@ -17,6 +17,7 @@ import type {
     ClockNode,
     EvalResult,
     Issue,
+    Limit,
     PllField,
     PllInfo,
     PllParams,
@@ -76,6 +77,22 @@ export class DriverSession {
     /** Status text of the library, e.g. "RANGE". */
     describe(status: number): string {
         return this.sim.statusString(status) || `status ${status}`;
+    }
+
+    /** Clock limits of the nodes the library knows them of. */
+    limits(chip: Chip): Record<string, Limit> {
+        const known: Record<string, Limit> = {};
+        for (const n of chip.nodes) {
+            const id = this.sim.idOf(hwOf(n));
+            if (id === undefined) {
+                continue;
+            }
+            const [status, { min, max }] = this.sim.getRateRange(id);
+            if (status === CLK_SIM_OK && (min > 0 || max > 0)) {
+                known[n.id] = { ...(min > 0 && { min }), ...(max > 0 && { max }) };
+            }
+        }
+        return known;
     }
 
     /** Why a node refuses a rate. */

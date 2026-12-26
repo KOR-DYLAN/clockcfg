@@ -137,6 +137,8 @@ export interface ChipPresetInfo {
 
 export interface ChipResponse extends Chip {
     default_state: State;
+    /** Driver: node id -> clock limits the library knows. Not listed: unknown. */
+    limits?: Record<string, Limit>;
     engine: EngineInfo;
     /** Default presets under `chips/defaults/<driver>/` (runtime selection). */
     presets: ChipPresetInfo[];

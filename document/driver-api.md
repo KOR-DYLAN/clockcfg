@@ -33,7 +33,7 @@
 | 매개변수 | `get_num_params`, `get_param_info`, `get_param_range`, `get_params`, `set_params` | PLL 비율과 확산 스펙트럼 표시, `POST pll`, 저장된 값 적용, preset |
 | 확산 스펙트럼 | `get_spread`, `set_spread` | 변조 주파수(Hz)와 깊이(ppm)로 읽고 쓰기 |
 | 계산식 | `get_rate_formula` | 상세 패널의 PLL 주파수 계산식 |
-| 주파수 범위 | `get_rate_range` | PLL 최대 rate |
+| 주파수 범위 | `get_rate_range` | PLL의 최소·최대 rate. 드라이버가 알려 주지 않으면 라이브러리가 `determine_rate`로 경계를 찾습니다 |
 | 안정화 시간 | `get_settle_time` | 레지스터 순서의 대기 시간 |
 | div | `div_set_value`, `div_get_value` | 분주기. 칩 YAML 값은 분주비(raw + 1)이고 라이브러리에는 raw를 씁니다 |
 
@@ -42,7 +42,7 @@
 - **노드 id**는 라이브러리의 노드 이름과 같습니다. 칩 YAML 노드에 `hw`가 있으면 설정은 `hw` 노드에 씁니다(아래 제어가 여럿인 노드).
 - 라이브러리는 프로세스당 클럭 트리 하나를 전역으로 가지며, 요청 사이에 설정이 남습니다. 그래서 요청마다 모든 설정을 다시 넣고, 이미 원하는 값인 설정은 쓰지 않습니다(동작하지 않는 입력을 가리키는 mux는 같은 입력을 다시 선택해도 거부됩니다).
 - Electron main 스레드와 백엔드 worker가 같은 라이브러리를 공유하므로, 적용부터 읽기까지는 애드온의 프로세스 전역 lock(`ClkSimSession.exclusive`) 안에서 실행합니다.
-- 노드 한계(min/max clock)는 clockcfg가 칩 정의에서 검사합니다.
+- 노드 한계(min/max clock)는 `get_rate_range`가 알려 주는 값을 `GET chip`의 `limits`로 화면에 보냅니다. 알려 주지 않는 노드는 unknown으로 보입니다. 칩 정의에 `limit`이 있으면 그 값이 우선하고, clockcfg가 검사도 합니다.
 - 라이브러리가 요청과 다른 값을 쓰면(반올림, 거부 등) 화면의 Summary 아래에 note로 보입니다. 예: `"the simulator uses "pll0_div" instead of "pll0""`.
 
 ## 노드의 제어 방법

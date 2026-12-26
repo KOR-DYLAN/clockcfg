@@ -172,6 +172,21 @@ for (const name of listClkSimTargets()) {
         }
     });
 
+    test(`${name}: known clock limits are the rates the library takes`, () => {
+        const chip = loadChip(chipsDir, name);
+        const session = open(name);
+        const limits = Object.entries(session.limits(chip));
+        assert.ok(limits.length);
+        for (const [id, { min, max }] of limits) {
+            const takes = (hz: number): boolean => session.determineRate(id, hz)[0] === CLK_SIM_OK;
+            assert.deepEqual(
+                [min! - 1, min!, max!, max! + 1].map(takes),
+                [false, true, true, false],
+                id,
+            );
+        }
+    });
+
     test(`${name}: a rate entered in the wrong unit is one error with a correction`, () => {
         const chip = loadChip(chipsDir, name);
         const session = open(name);

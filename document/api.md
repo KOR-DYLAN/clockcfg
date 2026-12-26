@@ -9,7 +9,7 @@
 | method | route | 설명 |
 |---|---|---|
 | GET | `chips` | 사용 가능한 칩 이름 목록 (`["my-chip"]`). `chips/` 아래 `chip.yaml`이 있는 디렉터리 |
-| GET | `chip/<name>` | 여러 파일을 합친 칩 정의 + `default_state`. 없으면 `404`, 정의 파일이 잘못됐으면 `500`과 문제의 파일·노드 |
+| GET | `chip/<name>` | 여러 파일을 합친 칩 정의 + `default_state`. 라이브러리가 있으면 `limits`(`{노드: {min?, max?}}` Hz, 없는 노드는 모름)도 있습니다. 없으면 `404`, 정의 파일이 잘못됐으면 `500`과 문제의 파일·노드 |
 | POST | `evaluate` | 상태를 평가해 주파수·오류·레지스터 값을 반환 |
 | POST | `decode` | 레지스터 값을 노드 값 변경으로 변환 |
 | POST | `solve` | 목표 주파수를 만족하는 설정을 탐색 |
