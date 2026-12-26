@@ -9,11 +9,13 @@ import {
     muxBodyBottom,
     muxRowCount,
     muxTrapTop,
+    NODE_HEIGHT,
     NODE_WIDTH,
     nodeHeight,
     outputPinY,
     PIN_Y,
 } from '../shared/node-layout.js';
+import { fittingSize, twoLines } from '../shared/brief-label.js';
 import type { ClockNode } from '../shared/types';
 import { commitValue } from './controller.js';
 import { svg } from './dom.js';
@@ -126,7 +128,7 @@ const LABEL_CHARS = 24;
 const ROW_CHARS = 21;
 
 /** Shortened in the middle: similar names tend to differ at the end. */
-function trimLabel(text: string, max: number): string {
+export function trimLabel(text: string, max: number): string {
     if (text.length <= max) {
         return text;
     }
@@ -222,6 +224,44 @@ function conditionalFactor(node: ClockNode, group: SVGGElement): Sync {
     return () => {
         const applies = app.state[node.factor_from!] !== 1;
         text.textContent = `\u00d7${applies ? (node.factor ?? 2) : 1}`;
+    };
+}
+
+/** Largest text of the zoomed out view, and the room beside it. */
+const BRIEF_SIZE = 21;
+const BRIEF_MARGIN = 8;
+
+/**
+ * What a node shows instead of everything else when the diagram is zoomed out (style.css): its
+ * name and its rate. Returns how to set the rate.
+ */
+export function drawBrief(
+    node: ClockNode,
+    group: SVGGElement,
+    { width, height }: Geometry,
+): (rate: string) => void {
+    const room = width - 2 * BRIEF_MARGIN;
+    const holder = svg('g', { class: 'brief-part' }, group);
+    const text = (className: string, y: number): SVGTextElement =>
+        svg('text', { class: className, x: width / 2, y }, holder);
+
+    const lines = twoLines(node.label);
+    const size = Math.min(...lines.map((l) => fittingSize(l, room, BRIEF_SIZE)));
+    // the lines are in the middle of a node that is taller than usual
+    const top = (height - NODE_HEIGHT) / 2;
+    lines.forEach((line, i) => {
+        const element = text('bname', top + (lines.length > 1 ? 22 + i * 20 : 33));
+        element.style.fontSize = `${size}px`;
+        element.textContent = line;
+    });
+    svg('title', {}, holder).textContent = node.label;
+
+    const rateText = text('hz', top + (lines.length > 1 ? 66 : 60));
+    return (rate) => {
+        if (rateText.textContent !== rate) {
+            rateText.textContent = rate;
+            rateText.style.fontSize = `${fittingSize(rate, room, BRIEF_SIZE)}px`;
+        }
     };
 }
 

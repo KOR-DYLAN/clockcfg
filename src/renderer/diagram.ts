@@ -9,7 +9,16 @@ import { dragStart, setEditing } from './layout-edit.js';
 import { CELL_TRUNK_X, isCompactMux } from '../shared/node-layout.js';
 import type { Box } from '../shared/nearest.js';
 import { clusters, isPllDivider, pllCells } from '../shared/structure.js';
-import { drawControl, drawShape, Geometry, geometryOf, Sync } from './node-view.js';
+import {
+    drawBrief,
+    drawControl,
+    drawShape,
+    Geometry,
+    geometryOf,
+    Sync,
+    trimLabel,
+} from './node-view.js';
+import { fittingSize } from '../shared/brief-label.js';
 import { Connection, routeAll } from './routing.js';
 import { highlightedIds, initHighlightSync } from './highlights.js';
 import {
@@ -32,6 +41,9 @@ const TAG_WIDTH = 104;
 const TAG_GAP = 10;
 /** Characters that fit in a tag. */
 const TAG_CHARS = 15;
+/** The same in the zoomed out view, which shows only the name, and its largest size. */
+const TAG_BRIEF_CHARS = 13;
+const TAG_BRIEF_SIZE = 17;
 
 function tagText(tag: Tag, clock: string): string {
     const room = TAG_CHARS - clock.length - 1;
@@ -61,6 +73,8 @@ function setAttribute(element: Element, name: string, value: string): void {
 interface NodeView {
     group: SVGGElement;
     frequency: SVGTextElement;
+    /** The rate in the zoomed out view. */
+    setBrief: (rate: string) => void;
     sync: Sync | null;
     geometry: Geometry;
 }
@@ -86,6 +100,8 @@ interface Tag {
     title: SVGTitleElement;
     group: SVGGElement;
     text: SVGTextElement;
+    /** Only the name, for the zoomed out view. */
+    brief: SVGTextElement;
     /** As last painted. */
     live?: boolean;
     err?: boolean;
@@ -173,6 +189,9 @@ function describeTag(tag: Tag): void {
     const sheet = sheets().find((s) => s.id === sheetOf(source));
     const where = sheets().length > 1 ? `"${sheet?.title}" \u203a ` : '';
     tag.title.textContent = `Go to ${where}${source.label}`;
+    const name = trimLabel(tag.source, TAG_BRIEF_CHARS);
+    tag.brief.textContent = name;
+    tag.brief.style.fontSize = `${fittingSize(name, TAG_WIDTH - 20, TAG_BRIEF_SIZE)}px`;
 }
 
 /** Stand-in for a wire from a port (or from another sheet): a tag at the input pin. */
@@ -185,8 +204,10 @@ function drawTag(source: ClockNode, to: ClockNode, parent: SVGGElement, y: numbe
     const flag = `M${x0},${y - 9} H${x1 - 8} L${x1},${y} L${x1 - 8},${y + 9} H${x0} Z M${x1},${y} H0`;
     svg('path', { class: 'flag', d: flag }, group);
     const text = svg('text', { x: x0 + 5, y: y + 4 }, group);
+    const brief = svg('text', { class: 'brief-part', x: x0 + 4, y: y + 5 }, group);
     const title = svg('title', {}, group);
-    const tag = { source: source.id, to: to.id, follows: isCompactMux(to), group, text, title };
+    const follows = isCompactMux(to);
+    const tag = { source: source.id, to: to.id, follows, group, text, brief, title };
     describeTag(tag);
     tags.push(tag);
 }
@@ -331,6 +352,8 @@ function buildNode(node: ClockNode, layer: SVGGElement): void {
     svg('title', {}, limitText).textContent =
         `Min clock: ${end(limit.min)}\nMax clock: ${end(limit.max)}`;
 
+    const setBrief = drawBrief(node, group, geometry);
+
     // inputs: a wire, or a tag for ports and other sheets
     const pin = (y: number): void => {
         svg('circle', { class: 'pin', cx: 0, cy: y, r: 3 }, group);
@@ -369,7 +392,7 @@ function buildNode(node: ClockNode, layer: SVGGElement): void {
         }
         dragStart(event, node.id, group);
     });
-    views.set(node.id, { group, frequency, sync, geometry });
+    views.set(node.id, { group, frequency, setBrief, sync, geometry });
     if (node.id === app.selected) {
         group.classList.add('sel');
     }
@@ -610,7 +633,10 @@ export function paintDiagram(): void {
 
     const marks = highlightedIds();
     for (const [id, view] of views) {
-        setText(view.frequency, formatClock(result.freq[id]) + bypassNote(nodeById(id)));
+        const rate = formatClock(result.freq[id]) + bypassNote(nodeById(id));
+        setText(view.frequency, rate);
+        view.setBrief(rate);
+        view.group.classList.toggle('stopped', !result.freq[id]);
         view.group.classList.toggle('err', failed.has(id));
         view.group.classList.toggle('chg', marks.has(id));
     }

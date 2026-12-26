@@ -488,6 +488,41 @@ main {
     stroke-width: 1.5;
 }
 
+/* zoomed out: only name and rate, on the colour of the kind */
+.brief-part {
+    display: none;
+}
+#canvas.brief .brief-part {
+    display: inline;
+}
+#canvas.brief .node > :not(.box, .brief-part, .pin, .port) {
+    display: none;
+}
+#canvas.brief .node .box {
+    fill: color-mix(in srgb, var(--kind) 13%, var(--card));
+    stroke-width: 3;
+}
+#canvas.brief .node .port text:not(.brief-part) {
+    display: none;
+}
+.brief-part text {
+    font-weight: 700;
+    text-anchor: middle;
+}
+#canvas.brief .node.stopped:not(.err) .box {
+    fill: var(--bg);
+    stroke-dasharray: 10 7;
+}
+#canvas.brief .node.stopped:not(.err) text {
+    fill: var(--mute);
+}
+#canvas.brief .node:is(.sel, .hl, .trace, .chg, .err) .box {
+    stroke-width: 7;
+}
+#canvas.brief .group text {
+    font-size: 22px;
+}
+
 /* mux inputs */
 .mrow {
     cursor: pointer;

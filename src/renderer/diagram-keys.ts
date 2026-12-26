@@ -7,7 +7,7 @@ import { select } from './detail.js';
 import { nodeBoxes, nodeElement } from './diagram.js';
 import { byId, isTyping } from './dom.js';
 import { app, nodeById } from './store.js';
-import { scrollToPoint } from './zoom.js';
+import { isBrief, scrollToPoint } from './zoom.js';
 
 const ARROWS: Record<string, Direction> = {
     ArrowLeft: 'left',
@@ -63,7 +63,7 @@ function edit(): void {
     }
     const fields = 'input:not(:disabled), select:not(:disabled)';
     const field =
-        element.querySelector<HTMLElement>(fields) ??
+        (isBrief() ? null : element.querySelector<HTMLElement>(fields)) ??
         byId('detail').querySelector<HTMLElement>(`.kv :is(${fields})`);
     field?.focus({ preventScroll: true });
     if (field instanceof HTMLInputElement) {

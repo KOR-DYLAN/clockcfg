@@ -48,6 +48,43 @@ describe('diagram', { concurrency: 3 }, () => {
         assert.ok(await app.evaluate(`t.app.result.errors.some((e) => e.id === t.app.selected)`));
     });
 
+    guiTest('zoomed out, a node shows only its name and rate', async (app) => {
+        await show(app, 'HCLK');
+        const visible = (selector: string): Promise<boolean> =>
+            app.evaluate(
+                `!!t.element('HCLK').querySelector('${selector}').getClientRects().length`,
+            );
+        const look = async (): Promise<boolean[]> => [
+            await visible('foreignObject'),
+            await visible('.lbl'),
+            await visible('.brief-part'),
+        ];
+        const rate = `t.element('HCLK').querySelector('.brief-part .hz').textContent`;
+        while ((await app.evaluate<number>('t.app.zoom')) >= 0.5) {
+            assert.deepEqual(await look(), [true, true, false]);
+            await app.click('#zoomOutBtn');
+        }
+        assert.deepEqual(await look(), [false, false, true]);
+        assert.equal(await app.evaluate(rate), '168 MHz');
+        // every text fits into its box
+        const wide =
+            await app.evaluate(`[...document.querySelectorAll('#canvas .node')].filter((n) =>
+            [...n.querySelectorAll('.brief-part text')].some((x) =>
+                x.getBBox().width > n.querySelector('.box').getBBox().width - 4)).length`);
+        assert.equal(wide, 0);
+
+        // the field of the node is hidden: Enter goes to the one in the panel
+        await app.clickOn(`t.element('HCLK').querySelector('.brief-part')`);
+        assert.equal(await selected(app), 'HCLK');
+        await app.key('Enter');
+        assert.ok(await app.evaluate(`!!document.activeElement.closest('#detail .kv')`));
+        await app.evaluate(`void t.commit('HCLK', 2)`);
+        await app.until(`${rate} === '84 MHz'`);
+
+        await app.click('#zoomLabel');
+        assert.deepEqual(await look(), [true, true, false]);
+    });
+
     guiTest('keyboard: arrows, Enter and Escape', async (app) => {
         await show(app, 'TIM2_EN');
         await clickNode(app, 'TIM2_EN');
