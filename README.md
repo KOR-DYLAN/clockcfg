@@ -90,7 +90,7 @@ npm run chipgen    # 선택: clk_sim 라이브러리에서 칩 정의 다시 생
 ├── prebuilt/      clk_sim 헤더(include/)와 플랫폼·칩셋별 라이브러리(lib/<platform>-<arch>/)
 ├── chips/         칩(chipset)별 디렉터리. 시트별 YAML과 기본 배치 layout.xml
 ├── layouts/       사용자가 저장한 노드 배치 (실행 중 생성, git 제외)
-├── projects/      저장한 설정 파일 (실행 중 생성. 자동 저장 `_autosave_*`만 git 제외)
+├── projects/      저장한 설정 파일 (실행 중 생성, git 제외)
 └── document/      구현 문서
 ```
 
