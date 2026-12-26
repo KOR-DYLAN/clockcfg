@@ -1,13 +1,13 @@
 /*
  * "Solve": find settings for target frequencies.
  */
-import type { ClockNode, Solution, SolveResult } from '../shared/types';
+import type { ClockNode, Solution, SolveResult, Value } from '../shared/types';
 import { api } from './api.js';
 import { applyStateWithHighlight } from './controller.js';
 import { button, byId, html, option, setStatus } from './dom.js';
 import { formatError, formatHz, formatValue } from './format.js';
 import { closeModal, openModal } from './modal.js';
-import { app, chip, inputsOf, nodeById } from './store.js';
+import { app, chip, limitOf, inputsOf, nodeById } from './store.js';
 
 const MHz = (hz: number): number => +(hz / 1e6).toPrecision(9);
 
@@ -23,13 +23,17 @@ interface TargetRow {
 
 const CHOICES_ID = 'solveChoices';
 
+/** A PLL whose rate can be set: its range is known. */
+const isSettablePll = (n: ClockNode): boolean => n.type === 'pll' && limitOf(n).max !== undefined;
+
 const isAdjustable = (n: ClockNode): boolean =>
+    isSettablePll(n) ||
     n.type === 'mux' ||
     ((n.type === 'divider' || n.type === 'multiplier') && !!(n.values || n.range));
 
 /**
- * Clocks that can be a target: those the solver can change, i.e. with a mux or divider in their
- * path (it leaves sources and PLLs alone). The parts of one driver clock (`hw`) are left out in
+ * Clocks that can be a target: those the solver can change, i.e. with a PLL, mux or divider in
+ * their path (it leaves sources alone). The parts of one driver clock (`hw`) are left out in
  * favour of the clock itself. The clocks of the summary come first.
  */
 function targetChoices(): ClockNode[] {
@@ -41,7 +45,7 @@ function targetChoices(): ClockNode[] {
         }
         steerable.set(n.id, false); // a loop of muxes ends here
         const result =
-            n.type !== 'pll' && (isAdjustable(n) || inputsOf(n).some((id) => visit(nodeById(id)!)));
+            isAdjustable(n) || (n.type !== 'pll' && inputsOf(n).some((id) => visit(nodeById(id)!)));
         steerable.set(n.id, result);
         return result;
     };
@@ -104,6 +108,14 @@ function applySolution(solution: Solution): void {
     );
 }
 
+/** The setting of a PLL is its rate. */
+const settingText = (id: string, value: Value | null): string =>
+    typeof value === 'number' && nodeById(id)?.type === 'pll'
+        ? value > 0
+            ? formatHz(value)
+            : 'off'
+        : formatValue(value);
+
 function solutionCard(solution: Solution): HTMLElement {
     const card = html('div', 'res');
     const exact = solution.error < 1e-9;
@@ -122,13 +134,22 @@ function solutionCard(solution: Solution): HTMLElement {
     });
 
     const changes = solution.changes
-        .map((c) => `${c.id} ${formatValue(c.from)} → ${formatValue(c.to)}`)
+        .map((c) => `${c.id} ${settingText(c.id, c.from)} → ${settingText(c.id, c.to)}`)
         .join(', ');
     const summary = changes
         ? 'Changes: ' + changes
         : 'No changes needed: the current settings already do this.';
 
     card.append(title, reached, html('div', 'rl', summary));
+
+    const { affected } = solution;
+    if (affected.length) {
+        const names = affected.slice(0, 6).join(', ') + (affected.length > 6 ? ', …' : '');
+        const count = `${affected.length} other running clock${affected.length > 1 ? 's' : ''}`;
+        const side = html('div', 'rl side', `Also changes ${count}: ${names}`);
+        side.title = affected.join('\n');
+        card.append(side);
+    }
     return card;
 }
 
@@ -136,16 +157,20 @@ function showSolutions(result: SolveResult, box: HTMLElement, message: HTMLEleme
     const count = result.solutions.length;
     if (!count) {
         message.className = 'msg bad';
-        message.textContent = result.truncated
-            ? 'Search stopped before finding a solution (too large). Try fixing more settings.'
-            : 'No setting reaches these targets within the clock limits. Check the targets, or unlock settings that are kept fixed.';
+        message.textContent = app.result?.errors.length
+            ? 'No solution without errors. The current settings already have errors: correct those first.'
+            : result.truncated
+              ? 'Search stopped before finding a solution (too large). Try fixing more settings.'
+              : 'No setting reaches these targets within the clock limits. Check the targets, or unlock settings that are kept fixed.';
         return;
     }
 
     message.className = 'msg';
-    message.textContent = result.exact
-        ? `${count} exact solution${count > 1 ? 's' : ''}, fewest changes first.`
-        : `No exact solution. Closest within ${formatError(result.tolerance!)}, smallest error first.`;
+    const exact = result.solutions.filter((s) => s.error < 1e-9).length;
+    message.textContent = exact
+        ? `${exact} exact solution${exact > 1 ? 's' : ''}, fewest side effects first.` +
+          (count > exact ? ' The others are not exact.' : '')
+        : 'No exact solution. These are the closest, smallest error first.';
     if (result.truncated) {
         message.textContent += ' (search was cut short; there may be better ones)';
     }
@@ -217,7 +242,7 @@ function fillDialog(body: HTMLElement): void {
         }
         const unknown = targets.find((t) => !allowed.has(t.node));
         if (unknown) {
-            message.textContent = `"${unknown.node}" cannot be a target: pick a clock from the list (PLLs and sources are not changed).`;
+            message.textContent = `"${unknown.node}" cannot be a target: pick a clock from the list (sources and PLLs without a rate setting are not changed).`;
             message.className = 'msg bad';
             return;
         }
@@ -232,6 +257,7 @@ function fillDialog(body: HTMLElement): void {
                 state: app.state,
                 fixed: pins.checked(),
                 max_solutions: 5,
+                max_error: 0.5,
             });
             showSolutions(result, results, message);
         } catch (e) {

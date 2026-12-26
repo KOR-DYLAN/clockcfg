@@ -37,6 +37,7 @@ import {
     driverRate,
     evaluateWithDriver,
     OpenResult,
+    pllRatesOf,
 } from './driver';
 import { exportMemory, importMemory } from './memory-image';
 import { stateChanges } from '../shared/state-diff';
@@ -243,7 +244,13 @@ export function createBackend(config: BackendConfig): Request {
         const { chip: chipName, ...request } = body;
         const chip = getChip(chipName as string);
         // candidates are verified by the same engine that computes the rates on screen
-        return solve(chip, request, (state) => evaluateChip(chip, state));
+        const { session } = openSession(chip);
+        return solve(
+            chip,
+            request,
+            (state) => evaluateChip(chip, state),
+            session && pllRatesOf(chip, session),
+        );
     };
 
     const postRate = (body: Body): RateResult => {
@@ -281,8 +288,13 @@ export function createBackend(config: BackendConfig): Request {
             return { engine: 'driver', driver: session.name, ...result };
         }
 
+        // like the library: only the way to this node, no PLL or gate that others depend on
+        const fixed = chip.nodes
+            .filter((n) => (n.type === 'pll' || n.type === 'gate') && n.id !== node)
+            .map((n) => n.id);
         const solved = solve(chip, {
             targets: [{ node, freq: rate }],
+            fixed,
             state,
             max_solutions: 1,
         });
