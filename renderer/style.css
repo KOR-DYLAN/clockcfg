@@ -57,7 +57,60 @@ h2 {
     letter-spacing: 0.04em;
 }
 .sep {
-    flex: 0 0 12px;
+    flex: 0 0 4px;
+}
+.btns {
+    display: inline-flex;
+}
+.btns button {
+    border-radius: 0;
+    margin-left: -1px;
+}
+.btns button:first-child {
+    border-radius: 6px 0 0 6px;
+    margin-left: 0;
+}
+.btns button:last-child {
+    border-radius: 0 6px 6px 0;
+}
+button[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--card);
+}
+button.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    text-decoration: underline dotted;
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+#presetSel {
+    max-width: 260px;
+}
+.viewbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--line);
+}
+.viewbar .grow {
+    flex: 1;
+}
+#layoutTools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+#layoutTools[hidden] {
+    display: none;
 }
 button,
 select,
@@ -177,12 +230,6 @@ main {
 .node.mux {
     --kind: #8b5cf6;
 }
-.node.mux.tall .mrow text {
-    font-size: 11px;
-}
-.node.mux .lbl {
-    font-size: 11px;
-}
 .node.mux .mux-body {
     stroke-linejoin: round;
 }
@@ -245,9 +292,6 @@ main {
 .node .lbl {
     font-size: 12px;
     font-weight: 600;
-}
-.node.mux .lbl {
-    font-size: 11px;
 }
 .node .hz {
     font-size: 12px;
@@ -436,6 +480,10 @@ main {
     fill: var(--fg);
     opacity: 0.72;
 }
+/* the rows of a mux name its inputs: only the selected one needs its tag */
+.node.mux .port.dead {
+    display: none;
+}
 .port.err .flag {
     stroke: var(--err);
 }
@@ -458,8 +506,14 @@ main {
     fill: var(--accent);
 }
 
-/* PLL frame */
-.group rect {
+/* a PLL with the dividers that belong to it */
+.group.cell rect {
+    fill: color-mix(in srgb, #db2777 6%, var(--card));
+    stroke: #db2777;
+    stroke-dasharray: none;
+    stroke-opacity: 0.45;
+}
+.group.pll rect {
     fill: color-mix(in srgb, #0891b2 7%, transparent);
     stroke: #0891b2;
     stroke-dasharray: 6 4;
@@ -482,8 +536,6 @@ main {
     fill: var(--mute);
     font-size: 12px;
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
 }
 
 .editing .node {
@@ -547,13 +599,26 @@ main {
 }
 
 /* sheet tabs */
+#sheetBar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px 0;
+    border-top: 1px solid var(--line);
+}
+#sheetBar[hidden] {
+    display: none;
+}
+#sheetSel {
+    width: 110px;
+    flex: none;
+    margin-bottom: 4px;
+}
 #tabs {
     display: flex;
     gap: 2px;
-    padding: 4px 8px 0;
-    border-top: 1px solid var(--line);
-    background: var(--bg);
     overflow-x: auto;
+    scrollbar-width: thin;
 }
 #tabs button {
     border-radius: 6px 6px 0 0;
@@ -589,6 +654,12 @@ main {
     display: flex;
     justify-content: space-between;
     align-items: center;
+}
+#detail h2 span {
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--fg);
+    font-size: 14px;
 }
 #detail h2 button {
     padding: 0 8px;
@@ -767,32 +838,94 @@ main {
 
 /* solver dialog */
 .mbox.wide {
-    width: min(640px, 94vw);
+    width: min(760px, 94vw);
 }
-/* clock tree */
-.mbox.full {
-    width: 94vw;
-    height: 86vh;
-    max-height: 86vh;
+/* register sequence */
+.seqbtn {
+    margin: 0 0 8px;
+}
+.seqbar,
+.seqclocks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin-bottom: 10px;
+}
+.seqclocks label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.mbox .seqtext {
+    margin: 0;
+    overflow: auto;
+    white-space: pre;
+    tab-size: 4;
+    box-sizing: border-box;
+    width: 100%;
+    height: 42vh;
+    resize: vertical;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font:
+        12px/1.5 ui-monospace,
+        monospace;
+}
+.tok-comment {
+    color: var(--mute);
+}
+.tok-section {
+    color: var(--ok);
+    font-weight: 700;
+}
+.tok-command {
+    color: light-dark(#7c3aed, #c4a1ff);
+}
+.tok-address {
+    color: var(--accent);
+}
+.tok-number {
+    color: light-dark(#b93815, #fdba74);
+}
+.tok-variable {
+    color: light-dark(#0e7090, #67e8f9);
+}
+.seqnotes {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    color: var(--mute);
+    font-size: 12px;
+}
+.seqnotes:empty {
+    display: none;
+}
+
+/* clock tree: covers the diagram */
+#treePane {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
     display: flex;
     flex-direction: column;
+    background: var(--card);
 }
-.mbox.full #mBody {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
+#treePane[hidden] {
+    display: none;
 }
 .treebar {
     display: flex;
-    gap: 8px;
+    gap: 10px;
     align-items: center;
-    margin-bottom: 8px;
+    padding: 8px 12px;
 }
-.mbox .treebar input[type='text'] {
-    width: 260px;
+#treeFilter {
+    width: 280px;
 }
-.treebar .count {
+#treeCount {
     flex: 1;
     color: var(--mute);
 }
@@ -800,23 +933,223 @@ main {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    border: 1px solid var(--line);
+    border-top: 1px solid var(--line);
+}
+.tree table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.tree th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 6px 12px;
+    background: var(--bg);
+    color: var(--mute);
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+    box-shadow: inset 0 -1px var(--line);
+}
+.tree td {
+    padding: 2px 12px;
+    white-space: nowrap;
+}
+.tree td.nm {
+    padding-left: calc(8px + 20px * var(--depth));
+}
+.tree td.nm,
+.tree td.src {
+    font-family: ui-monospace, 'DejaVu Sans Mono', monospace;
+    font-size: 12px;
+}
+.tree .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.tree .set {
+    margin-left: 8px;
+}
+.tree td.src,
+.tree .set,
+.tree tr.off,
+.tree tr.context {
+    color: var(--mute);
+}
+.tree tr.match .cn {
+    font-weight: 700;
+}
+.tree tbody tr {
+    scroll-margin: 32px 0 8px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 18%, transparent);
+}
+.tree tbody tr:hover {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.tree tbody tr.sel {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.tree tbody tr.err .cn,
+.tree tbody tr.err .num {
+    color: var(--err);
+}
+.tree tbody tr:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.tree td.grab .cn {
+    cursor: grab;
+}
+.tree td.grab .cn:hover {
+    text-decoration: underline dotted;
+}
+.tree td select,
+.tree td input {
+    padding: 1px 4px;
+    font-size: 12px;
+    border-color: color-mix(in srgb, var(--line) 45%, transparent);
+}
+.tree td.src select {
+    width: 160px;
+    font-family: inherit;
+}
+.tree td.setting > div,
+.tree td.setting label,
+.ratio,
+.ratio label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.tree td.setting > div,
+.ratio {
+    gap: 10px;
+}
+.tree td.setting .op {
+    width: 10px;
+    color: var(--mute);
+}
+.tree td.setting .unit,
+.ratio label {
+    color: var(--mute);
+    font-size: 12px;
+}
+.tree td.setting input {
+    width: 84px;
+}
+.ratio input,
+.tree td.setting .ratio input {
+    width: 62px;
+    color: var(--fg);
+}
+.tree td.state .tstate {
+    margin-left: 40px;
+}
+.tree td.state .power + .tstate {
+    margin-left: 0;
+}
+.tree td.state .power {
+    margin-right: 8px;
+}
+
+/* dragging a clock to its new source */
+.tree.dragging,
+.tree.dragging * {
+    cursor: grabbing !important;
+    user-select: none;
+}
+.tree.dragging tbody tr:not(.can-drop) {
+    opacity: 0.4;
+}
+.tree.dragging tbody tr.dragged {
+    opacity: 1;
+    outline: 1px dashed var(--line);
+    outline-offset: -1px;
+}
+.tree tbody tr.drop {
+    background: color-mix(in srgb, var(--ok) 22%, transparent);
+    outline: 2px solid var(--ok);
+    outline-offset: -2px;
+}
+.drag-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 20;
+    padding: 3px 10px;
+    border: 1px solid var(--ok);
     border-radius: 6px;
-    padding: 6px 0;
+    background: var(--card);
     font:
-        12px/1.5 ui-monospace,
-        'DejaVu Sans Mono',
+        600 12px ui-monospace,
         monospace;
-    white-space: pre;
+    pointer-events: none;
 }
-.tline {
-    padding: 0 10px;
-    cursor: pointer;
+.drag-ghost.no {
+    border-color: var(--line);
+    color: var(--mute);
 }
-.tline:hover {
-    background: color-mix(in srgb, var(--focus) 12%, transparent);
+
+/* on/off switch */
+.power {
+    position: relative;
+    width: 32px;
+    height: 18px;
+    padding: 0;
+    border-radius: 9px;
+    vertical-align: middle;
+    background: color-mix(in srgb, var(--line) 35%, transparent);
 }
-.tline.off {
+.power::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--card);
+    box-shadow: 0 0 0 1px var(--line);
+}
+.power[aria-checked='true'] {
+    background: var(--ok);
+    border-color: var(--ok);
+}
+.power[aria-checked='true']::after {
+    left: 16px;
+}
+.twisty {
+    display: inline-block;
+    width: 20px;
+    text-align: center;
+    color: var(--mute);
+}
+.twisty::before {
+    content: '\25BE';
+}
+tr[aria-expanded='false'] .twisty::before {
+    content: '\25B8';
+}
+.twisty.leaf::before {
+    content: '';
+}
+.tstate::before {
+    content: '\25CF';
+    margin-right: 6px;
+    color: var(--ok);
+}
+.tstate.off::before,
+.tstate.no-input::before {
+    content: '\25CB';
+    color: var(--mute);
+}
+.tstate.pll-off::before {
+    color: var(--focus);
+}
+.tree .none {
+    margin: 24px;
+    text-align: center;
     color: var(--mute);
 }
 .trow {
@@ -920,4 +1253,16 @@ main {
 }
 .ratemsg.bad {
     color: var(--err);
+}
+.kv dd select,
+.kv dd input {
+    max-width: 190px;
+    padding: 2px 6px;
+}
+.kv dd .ratio {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.kv dd .ratio input {
+    width: 72px;
 }

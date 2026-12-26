@@ -10,6 +10,9 @@ import type {
     Sheet,
     State,
 } from '../shared/types';
+import { inputsOf } from '../shared/structure.js';
+
+export { inputsOf };
 
 export const app = {
     chipName: '',
@@ -30,6 +33,8 @@ export const app = {
     /** Scale of the diagram (1 = 100%). */
     zoom: 1,
     selected: null as string | null,
+    /** What the main area shows. */
+    view: 'diagram' as 'diagram' | 'tree',
     /** Name of the open project, null if unsaved. */
     project: null as string | null,
     /** Settings as last saved to that project. */
@@ -87,13 +92,6 @@ export function sheets(): Sheet[] {
 
 export function sheetOf(node: ClockNode): string {
     return node.sheet || sheets()[0].id;
-}
-
-export function inputsOf(node: ClockNode): string[] {
-    if (node.type === 'mux') {
-        return node.inputs!;
-    }
-    return node.in ? [node.in] : [];
 }
 
 export function consumersOf(id: string): ClockNode[] {

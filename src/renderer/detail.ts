@@ -4,12 +4,15 @@
 import type { ClockNode, DecodeResult, FieldView, RateResult, RegisterView } from '../shared/types';
 import { api } from './api.js';
 import { applyChanges, evaluate, paint } from './controller.js';
-import { build, setSelected } from './diagram.js';
+import { build, setSelected, showSheet } from './diagram.js';
 import { button, byId, html, option, setStatus, svgRoot, isTyping } from './dom.js';
 import { formatClock, formatHex, formatHz } from './format.js';
-import { pushUndo, setLayoutDirty } from './layout-edit.js';
+import { layoutChanged, pushUndo } from './layout-edit.js';
 import { closeModal, isModalOpen } from './modal.js';
-import { app, consumersOf, inputsOf, isPort, limitOf, nodeById } from './store.js';
+import { openSequence } from './sequence-dialog.js';
+import { app, consumersOf, inputsOf, isPort, limitOf, nodeById, sheetOf } from './store.js';
+import { updateTree } from './tree-view.js';
+import { inputSelect, powerSwitch, ratioEditor, valueEditor, type Editor } from './widgets.js';
 
 interface FieldWidgets {
     name: string;
@@ -38,6 +41,12 @@ interface LiveCells {
 let builtFor: string | null = null;
 let live: LiveCells;
 let registers: RegisterWidgets[] = [];
+let editors: Editor[] = [];
+
+function use(editor: Editor): HTMLElement {
+    editors.push(editor);
+    return editor.element;
+}
 
 export function select(id: string | null): void {
     if (app.selected === id) {
@@ -48,6 +57,7 @@ export function select(id: string | null): void {
     setSelected(id, true);
     builtFor = null;
     updateDetail();
+    updateTree();
 }
 
 /** Forget the panel, e.g. after loading another chip. */
@@ -132,6 +142,7 @@ export function updateDetail(): void {
     const limit = limitOf(node);
     const messages = new Set(result.errors.filter((e) => e.id === node.id).map((e) => e.msg));
 
+    editors.forEach((e) => e.sync());
     live.frequency.textContent = formatClock(hz);
     live.frequency.className = messages.size ? 'bad' : '';
     if (live.usage) {
@@ -139,6 +150,8 @@ export function updateDetail(): void {
         live.usage.textContent = percent;
     }
     live.status.textContent = [...messages].join('; ');
+    const label = live.status.previousElementSibling as HTMLElement;
+    label.hidden = live.status.hidden = messages.size === 0;
 
     for (const widgets of registers) {
         const register = result.registers.find((r) => r.id === widgets.id);
@@ -169,8 +182,34 @@ function buildValues(node: ClockNode): HTMLDListElement {
     const list = html('dl', 'kv');
     line(list, 'Node', `${node.id} (${node.type})`);
     const inputs = inputsOf(node);
-    if (inputs.length) {
-        line(list, 'Input', inputs.join(', '));
+    if (node.type === 'mux') {
+        line(list, 'Input', '').append(use(inputSelect(node)));
+    } else if (inputs.length) {
+        const link = button(inputs[0], () => {
+            const source = nodeById(inputs[0])!;
+            select(source.id);
+            if (app.view === 'diagram') {
+                showSheet(sheetOf(source), source.id);
+            }
+        });
+        link.className = 'link';
+        line(list, 'Input', '').append(link);
+    }
+    const editor = valueEditor(node, 'done');
+    if (editor) {
+        const mhz = node.type === 'source' || node.type === 'pll';
+        const name = mhz ? 'Set (MHz)' : node.type === 'divider' ? 'Divide by' : 'Multiply by';
+        line(list, name, '').append(use(editor));
+    }
+    if (node.type === 'pll' && app.result?.pll) {
+        line(list, 'Ratio', '').append(use(ratioEditor(node)));
+    }
+    if (node.type === 'gate' || node.type === 'pll') {
+        line(list, 'Enabled', '').append(use(powerSwitch(node)));
+    }
+    const users = consumersOf(node.id).length;
+    if (users) {
+        line(list, 'Used by', `${users} node${users > 1 ? 's' : ''}`);
     }
     const frequency = line(list, 'Frequency', '');
 
@@ -261,7 +300,7 @@ function buildPortToggle(node: ClockNode): HTMLElement {
     checkbox.onchange = () => {
         pushUndo(structuredClone(app.positions));
         app.positions[node.id] = { ...app.positions[node.id], port: checkbox.checked };
-        setLayoutDirty(true);
+        layoutChanged();
         build();
         paint();
     };
@@ -371,10 +410,16 @@ function buildRegister(register: RegisterView, selected: string): HTMLElement {
 function buildDetail(node: ClockNode): void {
     const panel = byId('detail');
     registers = [];
+    editors = [];
     panel.replaceChildren(buildHeader(node), buildValues(node));
 
     if (node.type !== 'gate') {
         panel.appendChild(buildRateRow(node));
+    }
+    if (node.type !== 'source' && app.result?.engine === 'driver') {
+        const sequence = button('Register sequence\u2026', () => openSequence(node), 'seqbtn');
+        sequence.title = 'Register writes that set this clock (C, U-Boot, TRACE32, devmem, \u2026)';
+        panel.appendChild(sequence);
     }
     if (consumersOf(node.id).length) {
         panel.appendChild(buildPortToggle(node));
@@ -382,7 +427,6 @@ function buildDetail(node: ClockNode): void {
 
     const mapped = app.result!.registers.filter((r) => r.fields.some((f) => f.node === node.id));
     if (!mapped.length) {
-        panel.appendChild(html('p', 'note', 'No register is mapped to this node.'));
         return;
     }
     panel.appendChild(html('h2', '', 'Registers'));

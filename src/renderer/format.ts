@@ -35,7 +35,9 @@ export function formatLimit(limit: Limit | null): string {
     if (!limit) {
         return '';
     }
-    const { min, max } = limit;
+    const { max } = limit;
+    // "0 Hz to" says nothing
+    const min = limit.min || undefined;
     if (min !== undefined && max !== undefined) {
         const [unit, divisor] = unitOf(max);
         // write the unit once if both ends share it
@@ -46,7 +48,7 @@ export function formatLimit(limit: Limit | null): string {
         const high = +(max / divisor).toPrecision(6);
         return `${low}\u2013${high} ${unit}`;
     }
-    return max !== undefined ? `\u2264 ${formatHz(max)}` : `\u2265 ${formatHz(min!)}`;
+    return max !== undefined ? `\u2264 ${formatHz(max)}` : `\u2265 ${formatHz(min ?? 0)}`;
 }
 
 export function formatHex(value: number, width = 8): string {

@@ -4,14 +4,15 @@
 import { api } from './api.js';
 import { initDetail } from './detail.js';
 import { byId, option, setStatus } from './dom.js';
+import { initHistory } from './controller.js';
 import { initLayoutEditing } from './layout-edit.js';
-import { loadChip } from './loader.js';
+import { LAST_CHIP, loadChip } from './loader.js';
 import { initModal } from './modal.js';
 import { guardDirty, initProjects } from './projects.js';
 import { initPresets } from './presets.js';
 import { initSolver } from './solver-dialog.js';
 import { app } from './store.js';
-import { initTree } from './tree-dialog.js';
+import { initTree } from './tree-view.js';
 import { initZoom } from './zoom.js';
 
 async function start(): Promise<void> {
@@ -21,6 +22,7 @@ async function start(): Promise<void> {
     initPresets(guardDirty);
     initSolver();
     initTree();
+    initHistory();
     initLayoutEditing();
     initZoom();
 
@@ -36,7 +38,9 @@ async function start(): Promise<void> {
         );
     };
     if (chips.length) {
-        await loadChip(chips[0]);
+        const last = localStorage.getItem(LAST_CHIP);
+        selector.value = last && chips.includes(last) ? last : chips[0];
+        await loadChip(selector.value);
     }
 }
 

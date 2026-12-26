@@ -5,17 +5,12 @@ import { byId } from './dom.js';
 
 const box = (): HTMLElement => document.querySelector('#modal .mbox') as HTMLElement;
 
-export function openModal(
-    title: string,
-    fill: (body: HTMLElement) => void,
-    wide: boolean | 'full' = false,
-): void {
+export function openModal(title: string, fill: (body: HTMLElement) => void, wide = false): void {
     byId('mTitle').textContent = title;
     const body = byId('mBody');
     body.replaceChildren();
     fill(body);
-    box().classList.toggle('wide', wide === true);
-    box().classList.toggle('full', wide === 'full');
+    box().classList.toggle('wide', wide);
     byId('modal').hidden = false;
     body.querySelector<HTMLElement>('input, button')?.focus();
 }
@@ -23,7 +18,7 @@ export function openModal(
 export function closeModal(): void {
     byId('modal').hidden = true;
     byId('mBody').replaceChildren();
-    box().classList.remove('wide', 'full');
+    box().classList.remove('wide');
 }
 
 export function isModalOpen(): boolean {

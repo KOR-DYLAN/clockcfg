@@ -15,6 +15,8 @@ const GRID = 20;
 const MIN_GRID = 8;
 /** Extra room so the view can be panned past the last node (like an unbounded canvas). */
 const ROOM = { width: 400, height: 300 };
+/** Margin around the diagram. */
+const PAD = 24;
 
 /** Diagram bounds of the current sheet (nodes, frames, tag margin). */
 let extent = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
@@ -25,11 +27,10 @@ const clamp = (zoom: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zo
 let applied = '';
 
 function apply(): void {
-    const pad = 24;
-    const vx = extent.minX - pad;
-    const vy = extent.minY - pad;
-    const width = extent.maxX - extent.minX + pad * 2 + ROOM.width;
-    const height = extent.maxY - extent.minY + pad * 2 + ROOM.height;
+    const vx = extent.minX - PAD;
+    const vy = extent.minY - PAD;
+    const width = extent.maxX - extent.minX + PAD * 2 + ROOM.width;
+    const height = extent.maxY - extent.minY + PAD * 2 + ROOM.height;
     const key = `${vx} ${vy} ${width} ${height} ${app.zoom}`;
     if (key === applied) {
         return;
@@ -62,13 +63,13 @@ export function toDiagram(clientX: number, clientY: number): { x: number; y: num
     return { x: (clientX - bounds.left) / app.zoom, y: (clientY - bounds.top) / app.zoom };
 }
 
-/** Scroll so that the diagram point (x, y) is at the top left, with a margin. */
+/** Scroll so that a node at the diagram point (x, y) is in the middle of the view. */
 export function scrollToPoint(x: number, y: number): void {
     // the middle of the view, at about the middle of a node at (x, y)
     const wrap = byId('canvasWrap');
     wrap.scrollTo({
-        left: Math.max(0, (x + 75) * app.zoom - wrap.clientWidth / 2),
-        top: Math.max(0, (y + 40) * app.zoom - wrap.clientHeight / 2),
+        left: Math.max(0, (x - extent.minX + PAD + 75) * app.zoom - wrap.clientWidth / 2),
+        top: Math.max(0, (y - extent.minY + PAD + 40) * app.zoom - wrap.clientHeight / 2),
     });
 }
 
@@ -99,9 +100,10 @@ export function openSheetView(): void {
 /** Zoom so that the whole sheet is visible (never above 100% or below `min`). */
 export function fitSheet(min = MIN_ZOOM): void {
     const wrap = byId('canvasWrap');
-    const margin = 40;
-    const diagW = extent.maxX - extent.minX + ROOM.width;
-    const diagH = extent.maxY - extent.minY + ROOM.height;
+    // the room for panning stays outside of the view, so there can be scroll bars
+    const margin = 20;
+    const diagW = extent.maxX - extent.minX + PAD * 2;
+    const diagH = extent.maxY - extent.minY + PAD * 2;
     const zoom = Math.min(
         1,
         (wrap.clientWidth - margin) / Math.max(1, diagW),

@@ -2,19 +2,32 @@
  * Manual layout editing (drag nodes, undo, save, reset) and panning the view.
  */
 import type { Layout } from '../shared/types';
+import { sameLayout } from '../shared/state-diff.js';
 import { api, ApiError } from './api.js';
 import { paint } from './controller.js';
 import { build, layoutSoon } from './diagram.js';
-import { byId, isTyping, setStatus, svgRoot } from './dom.js';
+import { button, byId, html, isTyping, setStatus, svgRoot } from './dom.js';
+import { closeModal, openModal } from './modal.js';
 import { app, chip } from './store.js';
+import { setView } from './tree-view.js';
 import { toDiagram } from './zoom.js';
 
 const GRID = 10;
 
-export function setLayoutDirty(dirty: boolean): void {
-    app.layoutDirty = dirty;
-    byId<HTMLButtonElement>('saveBtn').disabled = !dirty;
+/** What opening the chip again would show: the saved layout, or the default one. */
+let stored: Layout = {};
+
+/** The positions or the undo steps changed: refresh the buttons. */
+export function layoutChanged(): void {
+    app.layoutDirty = !sameLayout(app.positions, stored);
+    byId<HTMLButtonElement>('saveBtn').disabled = !app.layoutDirty;
     byId<HTMLButtonElement>('undoBtn').disabled = !app.undo.length;
+    showLayoutTools();
+}
+
+/** The layout buttons only take room while there is something to do with them. */
+function showLayoutTools(): void {
+    byId('layoutTools').hidden = !app.editing && !app.layoutDirty;
 }
 
 export function pushUndo(positions: Layout): void {
@@ -25,7 +38,8 @@ export function setEditing(on: boolean): void {
     app.editing = on;
     const toggle = byId('editBtn');
     toggle.classList.toggle('on', on);
-    toggle.textContent = on ? 'Done editing' : 'Edit layout';
+    toggle.textContent = on ? 'Done' : 'Edit layout';
+    showLayoutTools();
     // style.css lets the whole node be grabbed while editing
     svgRoot().classList.toggle('editing', on);
 }
@@ -57,7 +71,8 @@ export async function loadLayout(): Promise<string> {
         }
     }
     app.undo = [];
-    setLayoutDirty(false);
+    stored = structuredClone(app.positions);
+    layoutChanged();
     return problem;
 }
 
@@ -99,7 +114,7 @@ export function dragStart(event: PointerEvent, id: string, group: SVGGElement): 
         group.classList.remove('drag');
         if (moved) {
             pushUndo(before);
-            setLayoutDirty(true);
+            layoutChanged();
         }
     };
 }
@@ -111,7 +126,9 @@ function initPan(): void {
     let pan: { x: number; y: number; left: number; top: number; pointer: number } | null = null;
 
     addEventListener('keydown', (event) => {
-        if (event.code !== 'Space' || isTyping(event.target)) {
+        // Space also presses the button that has the focus
+        const onButton = event.target instanceof HTMLButtonElement;
+        if (event.code !== 'Space' || isTyping(event.target) || onButton || app.view === 'tree') {
             return;
         }
         event.preventDefault(); // no page scroll / button click
@@ -178,13 +195,18 @@ function undo(): void {
         build();
         paint();
     }
-    setLayoutDirty(app.layoutDirty && app.undo.length > 0);
+    layoutChanged();
 }
 
 async function save(): Promise<void> {
+    const name = app.chipName;
+    const saved = structuredClone(app.positions);
     try {
-        await api('layout/' + app.chipName, 'PUT', app.positions);
-        setLayoutDirty(false);
+        await api('layout/' + name, 'PUT', saved);
+        if (name === app.chipName) {
+            stored = saved;
+            layoutChanged();
+        }
         setStatus('layout saved');
     } catch (e) {
         setStatus('save failed: ' + (e as Error).message, true);
@@ -200,17 +222,41 @@ async function reset(): Promise<void> {
     }
     pushUndo(structuredClone(app.positions));
     app.positions = structuredClone(chip().layout);
+    stored = structuredClone(app.positions);
     build();
     paint();
-    setLayoutDirty(false);
+    layoutChanged();
     setStatus('layout reset to default');
 }
 
+/** Resetting deletes the saved layout: ask, unless it is the default one anyway. */
+function askReset(): void {
+    if (sameLayout(app.positions, chip().layout) && !app.layoutDirty) {
+        void reset();
+        return;
+    }
+    openModal('Reset layout', (body) => {
+        const question =
+            'Go back to the default node positions? This deletes the saved layout of this chip. ' +
+            'Undo followed by Save layout brings it back until the chip is changed or the app is closed.';
+        const actions = html('div', 'acts');
+        const confirm = (): void => {
+            closeModal();
+            void reset();
+        };
+        actions.append(button('Cancel', closeModal), button('Reset layout', confirm, 'danger'));
+        body.append(html('p', 'msg', question), actions);
+    });
+}
+
 export function initLayoutEditing(): void {
-    byId('editBtn').onclick = () => setEditing(!app.editing);
+    byId('editBtn').onclick = () => {
+        setView('diagram');
+        setEditing(!app.editing);
+    };
     byId('undoBtn').onclick = undo;
     byId('saveBtn').onclick = save;
-    byId('resetBtn').onclick = reset;
+    byId('resetBtn').onclick = askReset;
 
     addEventListener('keydown', (event) => {
         if (event.ctrlKey && event.key === 'z' && app.editing && !isTyping(event.target)) {

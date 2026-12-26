@@ -7,10 +7,13 @@ import { api } from './api.js';
 import { updateDetail } from './detail.js';
 import { paintDiagram, syncControls, syncHighlightClasses } from './diagram.js';
 import { highlightIds } from './highlights.js';
-import { setStatus } from './dom.js';
+import { byId, isTyping, setStatus } from './dom.js';
+import { remember, step } from './history.js';
+import { isModalOpen } from './modal.js';
 import { paintSidebar } from './sidebar.js';
 import { stateChanged } from './projects.js';
 import { app } from './store.js';
+import { updateTree } from './tree-view.js';
 
 /** Typing fires many changes; wait this long before evaluating (ms). */
 const DEBOUNCE = 60;
@@ -26,6 +29,7 @@ export function paint(): void {
     paintDiagram();
     paintSidebar(app.result);
     updateDetail();
+    updateTree();
 }
 
 export function evaluate(): void {
@@ -48,39 +52,65 @@ export function evaluate(): void {
     }, DEBOUNCE);
 }
 
-/** Apply changed settings: refresh the widgets, evaluate, mark the project as changed. */
-export function applyChanges(changes: State, highlight = true): void {
-    const before = { ...app.state };
-    Object.assign(app.state, changes);
-    if (highlight) {
-        const ids = Object.keys(changes).filter((id) => {
-            const delta = stateChanges(before, app.state).find((c) => c.id === id);
-            return !!delta;
-        });
-        if (ids.length) {
-            highlightIds(ids);
-        }
-    }
+function settingsChanged(ids: string[]): void {
+    // a message about an earlier attempt
+    setStatus('');
+    highlightIds(ids);
     syncControls();
     syncHighlightClasses();
     evaluate();
     stateChanged();
+}
+
+function replaceState(state: State): string[] {
+    const ids = stateChanges(app.state, state).map((c) => c.id);
+    app.state = { ...state };
+    return ids;
+}
+
+/** Apply changed settings: refresh the widgets, evaluate, mark the project as changed. */
+export function applyChanges(changes: State): void {
+    const before = app.state;
+    const ids = replaceState({ ...before, ...changes });
+    if (ids.length) {
+        remember(before, ids.length === 1 ? ids[0] : '');
+    }
+    settingsChanged(ids);
 }
 
 export function commitValue(id: string, value: Value): void {
     applyChanges({ [id]: value });
 }
 
-/** Replace state (preset, solve) and highlight explicit or derived ids. */
+/** Replace the state (preset, project, solution) and highlight what is different. */
 export function applyStateWithHighlight(state: State, ids?: string[]): void {
-    const before = { ...app.state };
-    app.state = { ...state };
-    const changed = ids ?? stateChanges(before, app.state).map((c) => c.id);
+    const before = app.state;
+    const changed = replaceState(state);
     if (changed.length) {
-        highlightIds(changed);
+        remember(before, '');
     }
-    syncControls();
-    syncHighlightClasses();
-    evaluate();
-    stateChanged();
+    settingsChanged(ids ?? changed);
+}
+
+function travel(direction: 'undo' | 'redo'): void {
+    const state = step(direction, app.state);
+    if (state) {
+        settingsChanged(replaceState(state));
+    }
+}
+
+export function initHistory(): void {
+    byId('undoSetBtn').onclick = () => travel('undo');
+    byId('redoSetBtn').onclick = () => travel('redo');
+    addEventListener('keydown', (event) => {
+        // while the layout is edited, Ctrl + Z is for node positions
+        if (!event.ctrlKey || app.editing || isModalOpen() || isTyping(event.target)) {
+            return;
+        }
+        const key = event.key.toLowerCase();
+        if (key === 'z' || key === 'y') {
+            event.preventDefault();
+            travel(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+        }
+    });
 }

@@ -2,7 +2,7 @@
  * Right hand side: summary, engine in use, driver notes and errors.
  */
 import type { EvalResult, Issue } from '../shared/types';
-import { showSheet } from './diagram.js';
+import { markFailedSheets, showSheet } from './diagram.js';
 import { byId, html } from './dom.js';
 import { formatHz } from './format.js';
 import { app, chip, nodeById, sheetOf, sheets } from './store.js';
@@ -59,13 +59,7 @@ function paintErrors(result: EvalResult): void {
     if (!result.errors.length && !result.fatal) {
         list.appendChild(html('li', 'none', 'No errors'));
     }
-
-    // error marker on sheet tabs
-    const failed = result.errors.map((e) => nodeById(e.id)).filter((n) => n !== undefined);
-    const failedSheets = new Set(failed.map(sheetOf));
-    for (const tab of byId('tabs').children) {
-        tab.classList.toggle('err', failedSheets.has((tab as HTMLElement).dataset.sheet!));
-    }
+    markFailedSheets();
 }
 
 export function paintSidebar(result: EvalResult): void {

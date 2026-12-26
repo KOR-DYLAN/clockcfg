@@ -12,32 +12,75 @@
     </head>
     <body>
         <header>
-            <h1 id="title">Clock Configuration</h1>
-            <select id="chipSel" title="Chip"></select>
-            <select id="presetSel" title="Chip default preset (runtime)"></select>
+            <select id="chipSel" title="Chip" aria-label="Chip"></select>
+            <select id="presetSel" title="Preset of settings" aria-label="Preset"></select>
             <span class="sep"></span>
             <span id="projName" title="Current project"></span>
+            <span class="btns">
+                <button id="newBtn" title="Start from the selected preset">New</button>
+                <button id="openBtn" title="Open a saved project">Open</button>
+                <button id="saveProjBtn" title="Save settings (Ctrl+S)">Save</button>
+                <button id="saveAsBtn" title="Save settings under a new name">Save as</button>
+            </span>
+            <span class="btns">
+                <button id="undoSetBtn" disabled title="Undo a setting (Ctrl+Z)">Undo</button>
+                <button id="redoSetBtn" disabled title="Redo (Ctrl+Y)">Redo</button>
+            </span>
             <button id="solveBtn" title="Find settings for target frequencies">Solve</button>
-            <button id="treeBtn" title="Clock tree of the current settings">Tree</button>
-            <button id="newBtn" title="Start from the default settings">New</button>
-            <button id="openBtn" title="Open a saved project">Open</button>
-            <button id="saveProjBtn" title="Save settings (Ctrl+S)">Save</button>
-            <button id="saveAsBtn" title="Save settings under a new name">Save as</button>
-            <span class="sep"></span>
-            <button id="editBtn" title="노드를 드래그해서 배치 편집">Edit layout</button>
-            <button id="saveBtn" disabled title="Save node positions">Save layout</button>
-            <button id="undoBtn" disabled>Undo</button>
-            <button id="resetBtn">Reset layout</button>
-            <label class="chk"><input type="checkbox" id="snapChk" checked /> Snap 10px</label>
-            <span class="hint">Space + drag: pan, Ctrl + wheel: zoom</span>
-            <span id="status"></span>
+            <span id="status" role="status"></span>
         </header>
         <main>
             <div id="center">
+                <div class="viewbar">
+                    <h1 id="title">Clock Configuration</h1>
+                    <span class="btns" role="group" aria-label="View">
+                        <button id="diagramBtn" aria-pressed="true">Diagram</button>
+                        <button
+                            id="treeBtn"
+                            aria-pressed="false"
+                            title="Edit the clock tree (Ctrl+F: find a clock)"
+                        >
+                            Tree
+                        </button>
+                    </span>
+                    <span class="grow"></span>
+                    <span id="layoutTools" hidden>
+                        <label class="chk"
+                            ><input type="checkbox" id="snapChk" checked /> Snap 10px</label
+                        >
+                        <button id="undoBtn" disabled title="Undo a move">Undo move</button>
+                        <button id="resetBtn">Reset layout</button>
+                        <button id="saveBtn" disabled title="Save node positions">
+                            Save layout
+                        </button>
+                    </span>
+                    <button id="editBtn" title="Drag nodes to arrange the sheet">
+                        Edit layout
+                    </button>
+                </div>
                 <div id="view">
                     <div id="canvasWrap">
                         <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
                     </div>
+                    <section id="treePane" aria-label="Clock tree" hidden>
+                        <div class="treebar">
+                            <input
+                                type="text"
+                                id="treeFilter"
+                                placeholder="Filter by clock name (Ctrl+F)"
+                                aria-label="Filter by clock name"
+                            />
+                            <span id="treeCount" role="status"></span>
+                            <span id="treeTools" class="btns"></span>
+                        </div>
+                        <div class="tree" id="treeList">
+                            <table role="treegrid" aria-label="Clock tree">
+                                <thead id="treeHead"></thead>
+                                <tbody id="treeRows"></tbody>
+                            </table>
+                            <p class="none" id="treeNone" hidden>No clock matches the filter</p>
+                        </div>
+                    </section>
                     <div class="zoom" aria-label="Zoom">
                         <button id="zoomOutBtn" title="Zoom out (Ctrl + -)">&minus;</button>
                         <button id="zoomLabel" title="100% (Ctrl + 0)">100%</button>
@@ -45,7 +88,10 @@
                         <button id="fitBtn" title="Show the whole sheet">Fit</button>
                     </div>
                 </div>
-                <nav id="tabs" aria-label="Sheets"></nav>
+                <div id="sheetBar">
+                    <select id="sheetSel" title="All sheets" aria-label="Sheet"></select>
+                    <nav id="tabs" aria-label="Sheets"></nav>
+                </div>
             </div>
             <aside id="side">
                 <section id="detail" hidden></section>
