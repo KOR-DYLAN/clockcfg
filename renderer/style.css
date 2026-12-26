@@ -643,6 +643,13 @@ main {
     box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
     border-radius: 6px;
 }
+#canvasWrap:focus {
+    outline: none;
+}
+#canvasWrap:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    outline-offset: -2px;
+}
 #canvasWrap.no-grid {
     background-image: none;
 }

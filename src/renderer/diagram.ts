@@ -7,6 +7,7 @@ import { byId, option, svg, svgRoot } from './dom.js';
 import { formatClock, formatHz, formatLimit } from './format.js';
 import { dragStart, setEditing } from './layout-edit.js';
 import { CELL_TRUNK_X, isCompactMux } from '../shared/node-layout.js';
+import type { Box } from '../shared/nearest.js';
 import { clusters, isPllDivider, pllCells } from '../shared/structure.js';
 import { drawControl, drawShape, Geometry, geometryOf, Sync } from './node-view.js';
 import { Connection, routeAll } from './routing.js';
@@ -411,6 +412,16 @@ export function syncControls(): void {
         view.sync?.();
     }
 }
+
+/** The nodes of the sheet with their place in the diagram. */
+export function nodeBoxes(): Box[] {
+    return [...views].map(([id, { geometry }]) => {
+        const { x, y } = app.positions[id];
+        return { id, x, y, width: geometry.width, height: geometry.height };
+    });
+}
+
+export const nodeElement = (id: string): SVGGElement | undefined => views.get(id)?.group;
 
 export function setSelected(id: string | null, on: boolean): void {
     if (id) {

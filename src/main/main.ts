@@ -4,10 +4,11 @@
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import { app, BrowserWindow, dialog, ipcMain, IpcMainInvokeEvent, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, IpcMainInvokeEvent, Menu, screen } from 'electron';
 import { BackendConfig, createBackend } from '../lib/backend';
 import { DEFAULT_PREBUILT_LIB_DIR } from '../lib/clk-sim';
 import { ROOT } from '../lib/paths';
+import { MIN_SIZE, readWindowState, writeWindowState } from '../lib/window-state';
 import type { Response } from '../shared/types';
 
 const PAGE = path.join(ROOT, 'renderer', 'index.html');
@@ -58,9 +59,13 @@ const fromOurPage = (event: { senderFrame: IpcMainInvokeEvent['senderFrame'] }):
 const FORBIDDEN: Response = { status: 403, body: { error: 'forbidden' } };
 
 function createWindow(): void {
+    const stateFile = path.join(app.getPath('userData'), 'window.json');
+    const screens = screen.getAllDisplays().map((d) => d.workArea);
+    const { bounds, maximized } = readWindowState(stateFile, screens);
     const window = new BrowserWindow({
-        width: 1400,
-        height: 860,
+        ...bounds,
+        minWidth: MIN_SIZE.width,
+        minHeight: MIN_SIZE.height,
         title: 'Clock Configuration',
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
@@ -68,6 +73,15 @@ function createWindow(): void {
             sandbox: true,
             nodeIntegration: false,
         },
+    });
+    if (maximized) {
+        window.maximize();
+    }
+    window.on('close', () => {
+        writeWindowState(stateFile, {
+            bounds: window.getNormalBounds(),
+            maximized: window.isMaximized(),
+        });
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event) => event.preventDefault());

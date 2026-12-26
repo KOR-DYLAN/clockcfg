@@ -5,6 +5,7 @@ import { findNodes } from '../shared/find-nodes.js';
 import type { ClockNode } from '../shared/types';
 import { select } from './detail.js';
 import { showSheet } from './diagram.js';
+import { focusDiagram } from './diagram-keys.js';
 import { byId, html } from './dom.js';
 import { formatClock } from './format.js';
 import { isModalOpen } from './modal.js';
@@ -28,10 +29,10 @@ function close(): void {
 
 function goTo(node: ClockNode): void {
     close();
-    // shortcuts belong to the diagram again
-    field().blur();
     showSheet(sheetOf(node), node.id);
     select(node.id);
+    // go on from there with the arrows
+    focusDiagram();
 }
 
 function setActive(i: number): void {
@@ -95,7 +96,7 @@ function onKey(event: KeyboardEvent): void {
     const closed = byId('findList').hidden;
     if (event.key === 'Escape') {
         if (closed) {
-            field().blur();
+            focusDiagram();
         }
         close();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
