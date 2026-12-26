@@ -10,6 +10,9 @@ import type {
     ChipResponse,
     EvalResult,
     Layout,
+    PllRatio,
+    PllRatioResult,
+    RegisterSequence,
     PresetApplyResult,
     Project,
     ProjectInfo,
@@ -22,9 +25,10 @@ import type {
 import { ChipNotFound, ChipStore, validName } from './chip-loader';
 import { listChipPresets, loadPresetMeta, presetPath } from './sim-defaults';
 import { decodeRegister, defaultState, evaluate, normalizeState } from './clock-model';
-import { DriverStore, driverRate, evaluateWithDriver, OpenResult } from './driver';
+import { driverPllRatio, DriverStore, driverRate, evaluateWithDriver, OpenResult } from './driver';
 import { stateChanges } from '../shared/state-diff';
 import { parseLayout, serializeLayout } from './layout-xml';
+import { registerSequence } from './register-sequence';
 import { BadRequest, solve } from './solver';
 
 export interface BackendConfig {
@@ -280,6 +284,51 @@ export function createBackend(config: BackendConfig): Request {
         };
     };
 
+    const postPll = (body: Body): PllRatioResult => {
+        const valid =
+            isObject(body) &&
+            typeof body.chip === 'string' &&
+            typeof body.node === 'string' &&
+            isObject(body.ratio) &&
+            Object.values(body.ratio).every((v) => Number.isSafeInteger(v)) &&
+            (body.state === undefined || isObject(body.state));
+        if (!valid) {
+            fail(400, 'bad request');
+        }
+        const chip = getChip(body.chip as string);
+        const { session, why } = openSession(chip);
+        if (!session) {
+            return { ok: false, rate: 0, error: why || 'needs the chipset simulator' };
+        }
+        return driverPllRatio(
+            chip,
+            session,
+            body.state ?? {},
+            body.node as string,
+            body.ratio as PllRatio,
+        );
+    };
+
+    const postSequence = (body: Body): RegisterSequence => {
+        const valid =
+            isObject(body) &&
+            typeof body.chip === 'string' &&
+            typeof body.node === 'string' &&
+            (body.path === undefined || Number.isInteger(body.path)) &&
+            (body.state === undefined || isObject(body.state));
+        if (!valid) {
+            fail(400, 'bad request');
+        }
+        const chip = getChip(body.chip as string);
+        const node = body.node as string;
+        const { session, why } = openSession(chip);
+        if (!session) {
+            const error = why || 'needs the chipset simulator';
+            return { ok: false, clock: node, rate: 0, paths: [], steps: [], notes: [], error };
+        }
+        return registerSequence(chip, session, body.state ?? {}, node, body.path as number);
+    };
+
     /* ---- projects: saved settings of one chip ----------------------------------------------- */
 
     const listProjects = (): ProjectInfo[] => {
@@ -432,6 +481,8 @@ export function createBackend(config: BackendConfig): Request {
         'POST decode': (_, body) => postDecode(body),
         'POST solve': (_, body) => postSolve(body),
         'POST rate': (_, body) => postRate(body),
+        'POST pll': (_, body) => postPll(body),
+        'POST sequence': (_, body) => postSequence(body),
         'POST preset': (_, body) => postPreset(body),
 
         'GET projects': listProjects,

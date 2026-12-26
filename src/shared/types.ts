@@ -184,7 +184,49 @@ export interface RegisterView {
     fields: FieldView[];
 }
 
+/** Dividers and multipliers inside a PLL, by the field names of its kind. */
+export type PllRatio = Record<string, number>;
+
+export interface PllRatioResult {
+    ok: boolean;
+    /** Output rate with this ratio, in Hz. */
+    rate: number;
+    error?: string;
+}
+
+/** One 32-bit register write. */
+export interface RegisterStep {
+    /** Simulator clock the write belongs to. */
+    clock: string;
+    block: string;
+    register: string;
+    /** Physical address on the chosen address map. */
+    address: number;
+    offset: number;
+    value: number;
+    /** The fields of `value` in words. */
+    detail: string;
+    /** Set if other clocks share the register: only these bits may change. */
+    mask?: number;
+    /** Time to wait before the next write, in us. */
+    wait?: number;
+}
+
+export interface RegisterSequence {
+    ok: boolean;
+    clock: string;
+    /** Rate of the clock afterwards, in Hz. */
+    rate: number;
+    /** Names of the address maps; the request takes an index. */
+    paths: string[];
+    steps: RegisterStep[];
+    notes: string[];
+    error?: string;
+}
+
 export interface EvalResult {
+    /** Driver: PLL id -> its ratio, for PLLs that are on. */
+    pll?: Record<string, PllRatio>;
     /** Node id -> output clock in Hz. */
     freq: Record<string, number>;
     /** Driver: library get_rate before gated-off masking (clk_summary style). */
