@@ -10,13 +10,14 @@ import {
     type Side,
     takeSettings,
 } from '../shared/compare.js';
+import { fileNamePart, toCsv } from '../shared/csv.js';
 import { api } from './api.js';
 import { settingText } from './change-text.js';
 import { applyStateWithHighlight } from './controller.js';
 import { select } from './detail.js';
 import { changeOf, clockTable, table } from './difference-table.js';
 import { showSheet } from './diagram.js';
-import { button, byId, html, option, setStatus } from './dom.js';
+import { button, byId, html, option, saveFile, setStatus } from './dom.js';
 import { closeModal, openModal } from './modal.js';
 import { openChangeSequence } from './sequence-dialog.js';
 import { app, chip, nodeById, sheetOf } from './store.js';
@@ -240,7 +241,7 @@ function fillDialog(
             message.textContent = text;
             message.className = isError ? 'msg bad' : 'msg';
         };
-        useAll.hidden = copy.disabled = sequence.disabled = true;
+        useAll.hidden = copy.disabled = save.disabled = sequence.disabled = true;
         try {
             const [a, b] = await Promise.all([left, right].map((s) => sideOf(byKey.get(s.value)!)));
             if (current !== run) {
@@ -267,7 +268,7 @@ function fillDialog(
             const name = names()[left.value === CURRENT ? 1 : 0];
             useAll.title = `Take all settings of ${name} into the current ones`;
         }
-        copy.disabled = !sides;
+        copy.disabled = save.disabled = !sides;
         sequence.disabled = !nodes;
         show(view);
     };
@@ -287,14 +288,18 @@ function fillDialog(
         take(found.settings.map((d) => d.node));
         setStatus('settings taken over: Undo takes them back');
     });
+    const settingCells = (): string[][] =>
+        found.settings.map((d) => [settingName(d), String(d.a ?? ''), String(d.b ?? '')]);
+    const clockCells = (): string[][] =>
+        found.clocks.map((d) => [d.node, String(d.a), String(d.b), changeOf(d)]);
     const copy = button('Copy', () => {
         const [a, b] = names();
         const lines = [
             ['Setting', a, b],
-            ...found.settings.map((d) => [settingName(d), String(d.a ?? ''), String(d.b ?? '')]),
+            ...settingCells(),
             [],
             ['Clock (Hz)', a, b, 'Change'],
-            ...found.clocks.map((d) => [d.node, String(d.a), String(d.b), changeOf(d)]),
+            ...clockCells(),
         ];
         navigator.clipboard
             .writeText(lines.map((l) => l.join('\t')).join('\n') + '\n')
@@ -308,6 +313,18 @@ function fillDialog(
             });
     });
     copy.title = 'All differences as a table for a spreadsheet';
+    const save = button('Save CSV', () => {
+        const [a, b] = names();
+        // one table, so that a spreadsheet can filter it
+        const rows = [
+            ['Kind', 'Name', a, b, 'Change'],
+            ...settingCells().map((cells) => ['Setting', ...cells, '']),
+            ...clockCells().map((cells) => ['Clock (Hz)', ...cells]),
+        ];
+        const name = [app.chipName, a, 'to', b].map(fileNamePart).join('_');
+        saveFile(`${name}.csv`, toCsv(rows));
+    });
+    save.title = 'All differences as a file for a spreadsheet (the filter is not applied)';
     const sequence = button('Register sequence…', () => {
         const [a, b] = names();
         openChangeSequence(
@@ -319,7 +336,7 @@ function fillDialog(
     sequence.title = 'Register writes that lead from the left settings to the right ones';
     sequence.hidden = chip().engine.kind !== 'driver';
     const actions = html('div', 'acts');
-    actions.append(button('Close', closeModal), copy, sequence, useAll);
+    actions.append(button('Close', closeModal), copy, save, sequence, useAll);
     body.append(pick, message, bar, list, actions);
     void update();
 }
