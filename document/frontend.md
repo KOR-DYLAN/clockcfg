@@ -236,7 +236,7 @@ SVG의 크기는 가장 오른쪽·아래쪽 노드를 기준으로 정해지고
 
 위쪽의 **Load memory**와 **Export memory**입니다(`src/renderer/memory-dialog.ts`, 형식은 `src/shared/memory-text.ts`). 칩 시뮬레이터가 있어야 합니다. 워드는 32비트 little endian입니다.
 
-**Load memory**: 붙여 넣거나 파일을 엽니다(여러 개 가능, 끌어다 놓기 가능). 바뀔 설정을 먼저 보여 주고 **Apply**로 적용하며, Undo로 되돌릴 수 있습니다. **Compare…**는 덤프의 설정과 클럭을 현재 설정과 나란히 보여 줍니다. 내용을 넣은 뒤에는 바깥 클릭이나 Esc로 닫히지 않고 **Cancel**로만 닫힙니다.
+**Load memory**: 붙여 넣거나 파일을 엽니다(여러 개 가능, 끌어다 놓기 가능). 바뀔 클럭 주파수(**Clocks**)와 설정(**Settings**), 새로 생기는 오류를 먼저 보여 주고 **Apply**로 적용하며, Undo로 되돌릴 수 있습니다. **Compare…**는 덤프의 설정과 클럭을 현재 설정과 나란히 보여 줍니다. 내용을 넣은 뒤에는 바깥 클릭이나 Esc로 닫히지 않고 **Cancel**로만 닫힙니다.
 
 | 입력 | 예 |
 |---|---|

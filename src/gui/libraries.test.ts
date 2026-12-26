@@ -79,6 +79,18 @@ describe('libraries', { concurrency: 3, skip: !installed.length && 'none install
             await app.click('#loadMemBtn');
             await app.fill('.memtext', text);
             await app.until(`document.querySelector('.memchanges')`);
+            // the rates before and after, without loading it
+            const rate = await app.evaluate<number>(`t.app.result.freq['${gate}']`);
+            assert.equal(rate, 0);
+            assert.match(await app.text('.memchanges'), /^Clock\s+Now\s+Dump\s+Change/);
+            const row = await app.evaluate<string>(
+                `[...document.querySelectorAll('.memchanges tr')]
+                    .find((r) => r.cells[0].innerText === '${gate}').innerText`,
+            );
+            assert.match(row, /\soff\s+[\d.]+ .?Hz\s+starts$/);
+            await app.press('Settings');
+            assert.ok((await app.text('.memchanges')).includes(`${gate}: off → on`));
+            assert.equal(await app.setting(gate), false);
             // neither Escape nor a click beside it throws the dump away
             await app.key('Escape');
             assert.ok(await app.evaluate(`!!document.querySelector('.memtext')`));

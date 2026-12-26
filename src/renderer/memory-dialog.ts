@@ -1,7 +1,17 @@
 /*
  * "Load memory" and "Export memory": settings from a dump of the clock registers, and back.
  */
-import type { MemoryExport, MemoryImport, MemoryMap, Value, Word } from '../shared/types';
+import type {
+    EvalResult,
+    Issue,
+    MemoryExport,
+    MemoryImport,
+    MemoryMap,
+    State,
+    Value,
+    Word,
+} from '../shared/types';
+import { type ClockDifference, compare as compareSides, type Side } from '../shared/compare.js';
 import {
     addressInName,
     binaryOf,
@@ -15,8 +25,10 @@ import {
 } from '../shared/memory-text.js';
 import { hex32 } from '../shared/register-format.js';
 import { api } from './api.js';
+import { settingText } from './change-text.js';
 import { openCompare } from './compare-dialog.js';
 import { applyStateWithHighlight } from './controller.js';
+import { clockTable } from './difference-table.js';
 import { button, byId, html, option, saveFile, setStatus } from './dom.js';
 import { closeModal, keepOpen, openModal } from './modal.js';
 import { app, chip } from './store.js';
@@ -25,6 +37,8 @@ const FORMAT_KEY = 'clockcfg.memoryFormat';
 const AUTOMATIC = -1;
 /** Lines of a list in the dialog. */
 const LISTED = 200;
+/** Blocks that are named; the tooltip has all. */
+const BLOCKS = 4;
 /** Wait for the end of typing (ms). */
 const TYPING_MS = 300;
 
@@ -60,10 +74,39 @@ async function readBinary(map: MemoryMap, file: File, base: number): Promise<Wor
     return words;
 }
 
+/** What a dump does to the clocks. */
+interface Effect {
+    sides: { a: Side; b: Side };
+    clocks: ClockDifference[];
+    /** Errors that are not there now. */
+    errors: Issue[];
+}
+
+async function sideOf(chipName: string, state: State): Promise<Side> {
+    const result = await api<EvalResult>('evaluate', 'POST', { chip: chipName, state });
+    return { state, result };
+}
+
+function effectOf(a: Side, b: Side): Effect {
+    const key = (e: Issue): string => `${e.id} ${e.msg}`;
+    const known = new Set(a.result.errors.map(key));
+    return {
+        sides: { a, b },
+        clocks: compareSides(chip().nodes, a, b).clocks,
+        errors: b.result.errors.filter((e) => !known.has(key(e))),
+    };
+}
+
 function fillLoad(body: HTMLElement, map: MemoryMap): void {
     const request = { chip: app.chipName, state: structuredClone(app.state) };
     let sources: Source[] = [];
     let result: MemoryImport | undefined;
+    /** Missing if the rates could not be calculated: the settings can be loaded all the same. */
+    let effect: Effect | undefined;
+    /** The settings before are the same for every dump. */
+    let before: Promise<Side> | undefined;
+    /** The list that was chosen. */
+    let view: 'clocks' | 'settings' | undefined;
     /** Results of earlier input are dropped. */
     let run = 0;
 
@@ -113,31 +156,83 @@ function fillLoad(body: HTMLElement, map: MemoryMap): void {
     compare.title = 'Settings and clocks of this dump beside the current ones';
     compare.disabled = true;
 
+    /** Clocks and settings that change, one list at a time. */
+    const showChanges = ({ changes }: MemoryImport): void => {
+        const clocks = effect?.clocks ?? [];
+        const tabs = html('div', 'btns memtabs');
+        const holder = html('div', 'memchanges');
+        const text = (id: string, value: Value | null): string =>
+            value === null ? '–' : settingText(id, value);
+        const show = (next: 'clocks' | 'settings'): void => {
+            clocksTab.setAttribute('aria-pressed', String(next === 'clocks'));
+            settingsTab.setAttribute('aria-pressed', String(next === 'settings'));
+            if (next === 'settings') {
+                const lines = changes.map(
+                    (c) => `${c.id}: ${text(c.id, c.from)} → ${text(c.id, c.to)}`,
+                );
+                holder.replaceChildren(list(lines, ''));
+            } else if (clocks.length) {
+                const rows = clocks.slice(0, LISTED);
+                const name = (id: string): HTMLElement => html('span', '', id);
+                holder.replaceChildren(clockTable(['Now', 'Dump'], effect!.sides, rows, name));
+                if (clocks.length > LISTED) {
+                    const more = `… ${clocks.length - LISTED} more: Compare can filter them.`;
+                    holder.append(html('p', 'msg', more));
+                }
+            } else {
+                const none = effect
+                    ? 'No clock rate changes.'
+                    : 'The clock rates could not be calculated.';
+                holder.replaceChildren(html('p', 'msg', none));
+            }
+        };
+        const choose = (next: 'clocks' | 'settings') => () => {
+            view = next;
+            show(next);
+        };
+        const count = effect ? ` (${clocks.length})` : '';
+        const clocksTab = button(`Clocks${count}`, choose('clocks'));
+        const settingsTab = button(`Settings (${changes.length})`, choose('settings'));
+        tabs.append(clocksTab, settingsTab);
+        report.append(tabs, holder);
+        show(view ?? (clocks.length ? 'clocks' : 'settings'));
+    };
+
     const showResult = (problems: TextProblem[], name: (p: TextProblem) => string): void => {
         report.replaceChildren();
-        const line = (text: string, className = 'msg'): void => {
-            report.append(html('p', className, text));
+        const line = (text: string, className = 'msg'): HTMLElement => {
+            const element = html('p', className, text);
+            report.append(element);
+            return element;
         };
         if (result && !result.ok) {
             line(result.error ?? 'cannot be loaded', 'msg bad');
         } else if (result) {
             const total = result.used.reduce((sum, b) => sum + b.words, 0);
-            const blocks = result.used.map((b) => `${b.block} (${b.words})`).join(', ');
+            const names = result.used.map((b) => `${b.block} (${b.words})`);
+            const more = names.length > BLOCKS ? ` and ${names.length - BLOCKS} more blocks` : '';
+            const blocks = names.slice(0, BLOCKS).join(', ') + more;
             const where = map.paths.length > 1 ? `, address map ${map.paths[result.path]}` : '';
-            line(`${plural(total, 'register word')} in ${blocks}${where}.`);
+            line(`${plural(total, 'register word')} in ${blocks}${where}.`).title =
+                names.join('\n');
             if (result.ignored) {
                 line(`${plural(result.ignored, 'word')} at other addresses not used.`);
             }
-            line(
-                result.changes.length
-                    ? `${plural(result.changes.length, 'setting')} will change:`
-                    : 'The current settings are the same already.',
-            );
-            const text = (value: Value | null): string =>
-                typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value ?? '–');
-            const changes = result.changes.map((c) => `${c.id}: ${text(c.from)} → ${text(c.to)}`);
-            if (changes.length) {
-                report.append(list(changes, 'memchanges'));
+            if (result.changes.length) {
+                line('What will change:');
+                showChanges(result);
+            } else {
+                line('The current settings are the same already.');
+            }
+            const errors = effect?.errors ?? [];
+            if (errors.length) {
+                line(`${plural(errors.length, 'new error')} with these settings:`, 'msg bad');
+                report.append(
+                    list(
+                        errors.map((e) => (e.id ? `${e.id}: ${e.msg}` : e.msg)),
+                        'seqnotes',
+                    ),
+                );
             }
             result.notes.forEach((note) => line(note, 'msg bad'));
         }
@@ -186,10 +281,23 @@ function fillLoad(body: HTMLElement, map: MemoryMap): void {
                     ...(+maps.value !== AUTOMATIC && { path: +maps.value }),
                 });
             }
+            let rates: Effect | undefined;
+            if (next?.ok && next.changes.length && current === run) {
+                before ??= sideOf(request.chip, request.state);
+                rates = await Promise.all([before, sideOf(request.chip, next.state)]).then(
+                    ([a, b]) => effectOf(a, b),
+                    () => {
+                        // the next input tries again
+                        before = undefined;
+                        return undefined;
+                    },
+                );
+            }
             if (current !== run) {
                 return;
             }
             result = next;
+            effect = rates;
             showResult(problems, name);
             if (missing.length) {
                 const text = `Enter the start address of ${missing.join(', ')}.`;

@@ -4,7 +4,6 @@
 import type { EvalResult, PresetApplyResult, Project, ProjectInfo, State } from '../shared/types';
 import {
     compare,
-    type ClockDifference,
     type Comparison,
     type SettingDifference,
     settingName,
@@ -15,9 +14,9 @@ import { api } from './api.js';
 import { settingText } from './change-text.js';
 import { applyStateWithHighlight } from './controller.js';
 import { select } from './detail.js';
+import { changeOf, clockTable, table } from './difference-table.js';
 import { showSheet } from './diagram.js';
 import { button, byId, html, option, setStatus } from './dom.js';
-import { formatClock } from './format.js';
 import { closeModal, openModal } from './modal.js';
 import { openChangeSequence } from './sequence-dialog.js';
 import { app, chip, nodeById, sheetOf } from './store.js';
@@ -108,38 +107,6 @@ async function sideOf(source: Source): Promise<Side> {
     const state = { ...chip().default_state, ...(await source.load()) };
     const result = await api<EvalResult>('evaluate', 'POST', { chip: app.chipName, state });
     return { state, result };
-}
-
-/** How a rate differs: in percent, or that the clock starts or stops. */
-function changeOf({ a, b }: ClockDifference): string {
-    if (!a || !b) {
-        return a ? 'stops' : 'starts';
-    }
-    const percent = (b / a - 1) * 100;
-    const digits = Math.abs(percent) < 1 ? percent.toPrecision(2) : percent.toFixed(1);
-    return `${percent > 0 ? '+' : ''}${digits} %`;
-}
-
-function table(head: string[], rows: HTMLElement[][]): HTMLElement {
-    const element = html('table', 'cmp');
-    const header = html('tr');
-    header.append(...head.map((text) => html('th', '', text)));
-    element.append(html('thead'), html('tbody'));
-    element.tHead!.append(header);
-    element.tBodies[0].append(
-        ...rows.map((cells) => {
-            const row = html('tr');
-            row.append(
-                ...cells.map((content) => {
-                    const cell = html('td');
-                    cell.append(content);
-                    return cell;
-                }),
-            );
-            return row;
-        }),
-    );
-    return element;
 }
 
 function nodeLink(id: string, text: string): HTMLElement {
@@ -233,13 +200,6 @@ function fillDialog(
         }
         return cells;
     };
-    const clockRow = (d: ClockDifference) => [
-        nodeLink(d.node, d.node),
-        html('span', '', formatClock(d.a)),
-        html('span', '', formatClock(d.b)),
-        html('span', '', changeOf(d)),
-    ];
-
     const show = (next: typeof view): void => {
         view = next;
         settingsTab.textContent = `Settings (${found.settings.length})`;
@@ -265,7 +225,8 @@ function fillDialog(
             const rows = settings.slice(0, ROWS).map(settingRow);
             list.append(table(['Setting', a, b, ...(other() ? [''] : [])], rows));
         } else {
-            list.append(table(['Clock', a, b, 'Change'], clocks.slice(0, ROWS).map(clockRow)));
+            const shown = clocks.slice(0, ROWS);
+            list.append(clockTable([a, b], sides, shown, (id) => nodeLink(id, id)));
         }
         if (count > ROWS) {
             list.append(html('p', 'msg', `… ${count - ROWS} more: use the filter.`));
