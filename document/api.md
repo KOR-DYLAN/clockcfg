@@ -81,7 +81,7 @@ GET project/my-board
 → { "name": "my-board", "chip": "my-chip", "state": { ...모든 노드... }, "warnings": [] }
 ```
 
-- 파일은 `projects/<name>.json`이고 형식은 `{ "format": "clockcfg-project", "version": 1, "chip": ..., "state": {...} }`입니다. 사람이 읽고 git으로 공유할 수 있습니다.
+- 파일은 `projects/<name>.json`이고 형식은 `{ "format": "clockcfg-project", "version": 1, "chip": ..., "state": {...} }`입니다. 칩의 노드 이름이 들어 있으므로 폴더 전체를 git에서 제외합니다. 다른 사람에게는 **Export file**로 만든 파일을 줍니다.
 - 저장과 열기 모두 코어의 `normalize_state`를 거칩니다. 기본값에서 시작해 유효한 값만 덮어쓰고, 모르는 노드는 버리고, 타입이 틀린 값(mux에 없는 선택, 숫자가 아닌 값)은 기본값으로 되돌리며 `warnings`에 알립니다. 범위를 벗어난 값은 사용자가 직접 입력한 것과 같으므로 그대로 유지하고 평가 단계에서 오류로 표시합니다.
 - 칩 정의가 바뀌어 노드가 늘거나 줄어도 오래된 프로젝트가 열립니다. 없는 칩이면 `404`, 프로젝트 파일 형식이 아니면 `400`입니다.
 - 칩의 `state_version`보다 오래된 **프로젝트**는 저장된 값을 유지하고 `warnings`로 알립니다. 오래된 **자동 저장**은 칩 기본값으로 바뀌고 프로젝트와의 연결도 끊깁니다(그대로 저장해 프로젝트를 덮어쓰지 않도록).

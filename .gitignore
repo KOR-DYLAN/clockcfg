@@ -2,13 +2,13 @@ node_modules/
 dist/
 build/
 native/build/
-layouts/
-projects/_autosave_*
 .claude/*
 *.log
 CLAUDE.md
 
-# chip descriptions, their libraries and tests stay on this machine
+# chip descriptions, their libraries, settings and tests stay on this machine
+/layouts/
+/projects/
 /chips/
 /prebuilt/lib/
 *.local.test.ts
