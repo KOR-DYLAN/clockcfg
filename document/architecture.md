@@ -55,7 +55,7 @@
 ## 현재 한계
 
 - RCC 초기화 코드 생성이 없습니다.
-- 칩 정의는 STM32F407 하나입니다. 이 칩의 clk_sim 라이브러리는 없어 내장 평가기로 계산합니다.
+- 저장소에는 칩 정의와 clk_sim 라이브러리가 들어 있지 않습니다. 테스트는 `src/test/fixtures/model-chip/`을 씁니다.
 - chipgen으로 생성한 칩 정의에는 레지스터와 노드 한계가 없습니다.
 - 설치 파일(패키징)이 없습니다. 패키징할 때는 `.node`와 `prebuilt/lib/`을 asar 밖에 두어야 합니다(`app.asar.unpacked`).
 - macOS와 Windows는 아직 실행 검증을 하지 않았습니다.

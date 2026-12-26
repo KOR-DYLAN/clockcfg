@@ -2,7 +2,7 @@
  * Node positions as XML. The default arrangement of a chip (chips/<name>/layout.xml) and a
  * layout saved by the user (layouts/<name>.layout.xml) use the same format:
  *
- *   <layout chip="stm32f407" version="1">
+ *   <layout chip="my-chip" version="1">
  *       <sheet id="pll">
  *           <node id="HSE" x="20" y="170"/>
  *           <node id="VCO" x="690" y="100" port="true"/>
