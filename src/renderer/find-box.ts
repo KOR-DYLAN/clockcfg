@@ -9,7 +9,7 @@ import { focusDiagram } from './diagram-keys.js';
 import { byId, html } from './dom.js';
 import { formatClock } from './format.js';
 import { isModalOpen } from './modal.js';
-import { app, sheetOf, sheets } from './store.js';
+import { app, bypassNote, sheetOf, sheets } from './store.js';
 
 /** Entries of the list; more words narrow it down. */
 const SHOWN = 50;
@@ -57,7 +57,7 @@ function entryOf(node: ClockNode, i: number, sheetTitle: string): HTMLElement {
     if (node.label && plain(node.label) !== plain(node.id)) {
         name.append(html('small', '', node.label));
     }
-    const rate = formatClock(app.result?.freq[node.id] ?? 0);
+    const rate = formatClock(app.result?.freq[node.id] ?? 0) + bypassNote(node);
     entry.append(name, html('span', 'findrate', rate));
     entry.append(html('span', 'findsheet', `${node.type} · ${sheetTitle}`));
     entry.onclick = () => goTo(node);

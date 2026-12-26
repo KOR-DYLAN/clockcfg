@@ -60,8 +60,11 @@ export const isRate = (n: ClockNode): boolean => n.type === 'source' || n.type =
 export function valueProblem(n: ClockNode, value: number): Problem | undefined {
     if (n.range && (value < n.range[0] || value > n.range[1])) {
         const [min, max] = n.range;
+        // a PLL whose lower end is not known still makes no rate of a few kHz
+        const span = n.type === 'pll' && !min ? { min: PLAUSIBLE.min, max } : { min, max };
+        const { suggest } = rateProblem(value, span, '');
         return isRate(n)
-            ? rateProblem(value, { min, max }, '')
+            ? { ...rateProblem(value, { min, max }, ''), suggest }
             : { msg: `${short(value)} is not possible, only ${min} to ${max}` };
     }
     if (n.values && !n.values.includes(value)) {

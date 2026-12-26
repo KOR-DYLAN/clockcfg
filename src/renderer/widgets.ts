@@ -15,7 +15,7 @@ import { api } from './api.js';
 import { applyChanges, commitValue } from './controller.js';
 import { html, option, setStatus } from './dom.js';
 import { formatClock, formatHz } from './format.js';
-import { app, chip } from './store.js';
+import { app, bypassNote, chip, nodeById } from './store.js';
 
 /** Refreshes a control from app.state (and app.result). */
 export type Sync = () => void;
@@ -100,7 +100,10 @@ export function inputSelect(node: ClockNode): Editor {
         const selected = String(app.state[node.id]);
         select.replaceChildren(
             ...node.inputs!.map((id) =>
-                option(id, `${id} \u2014 ${formatClock(app.result?.freq[id])}`),
+                option(
+                    id,
+                    `${id} \u2014 ${formatClock(app.result?.freq[id])}${bypassNote(nodeById(id))}`,
+                ),
             ),
         );
         select.value = selected;

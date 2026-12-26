@@ -44,6 +44,7 @@ import {
 import { exportMemory, importMemory } from './memory-image';
 import { stateChanges } from '../shared/state-diff';
 import { parseLayout, serializeLayout } from './layout-xml';
+import { valueProblem } from './problems';
 import { changeSequence, registerSequence } from './register-sequence';
 import { BadRequest, solve } from './solver';
 
@@ -332,12 +333,16 @@ export function createBackend(config: BackendConfig): Request {
         });
         // undefined when nothing reaches the rate
         const best: Solution | undefined = solved.solutions[0];
+        const pll = chip.nodes.find((n) => n.id === node && n.type === 'pll');
+        const problem = (pll && valueProblem(pll, rate)) ?? {
+            msg: 'no setting reaches this rate within the clock limits',
+        };
         const answer: RateResult = {
             engine: 'model',
             ok: !!best,
             rate: best ? best.freq[node] : 0,
             ...(why ? { driver_warning: why } : {}),
-            ...(best ? {} : { error: 'no setting reaches this rate within the clock limits' }),
+            ...(best ? {} : { error: problem.msg, suggest: problem.suggest }),
         };
         // the gate itself stays as it is
         return best

@@ -7,7 +7,7 @@ import { select } from './detail.js';
 import { markFailedSheets, showSheet } from './diagram.js';
 import { byId, html } from './dom.js';
 import { formatHz } from './format.js';
-import { app, chip, nodeById, sheetOf, sheets } from './store.js';
+import { app, bypassNote, chip, nodeById, sheetOf, sheets } from './store.js';
 
 /** Clocks named in a tooltip. */
 const NAMED = 20;
@@ -21,8 +21,8 @@ function paintSummary(result: EvalResult): void {
 
     for (const id of chip().summary || []) {
         // "HCLK /" reads better as "HCLK"
-        const label = nodeById(id)!.label.replace(/\s*\/$/, '');
-        add(label, formatHz(result.freq[id] || 0));
+        const node = nodeById(id)!;
+        add(node.label.replace(/\s*\/$/, ''), formatHz(result.freq[id] || 0) + bypassNote(node));
     }
     if (result.flash_ws !== undefined) {
         add('Flash wait states', String(result.flash_ws));

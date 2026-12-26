@@ -753,7 +753,7 @@ main {
 }
 .kv {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: fit-content(92px) 1fr;
     gap: 3px 10px;
     margin: 0 0 8px;
 }
@@ -1362,9 +1362,13 @@ tr[aria-expanded='false'] .twisty::before {
 }
 .raterow {
     display: grid;
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: 1fr auto auto auto;
+    align-items: center;
     gap: 6px;
     margin: 0 0 8px;
+}
+.raterow .unit {
+    color: var(--mute);
 }
 .raterow input {
     min-width: 0;

@@ -377,3 +377,28 @@ test('the rate of a gate is set at the clock that decides it', () => {
         assert.ok(done > 0, name);
     }
 });
+
+for (const name of listClkSimTargets()) {
+    test(`${name}: a rate turns a PLL on`, (t) => {
+        const chip = loadChip(chipsDir, name);
+        const session = open(name);
+        const st = defaultState(chip);
+        const plls = Object.keys(evaluateWithDriver(chip, session, st).pll!);
+        if (!plls.length) {
+            t.skip('no PLL that can be set');
+            return;
+        }
+        for (const id of plls) {
+            const node = chip.nodes.find((n) => n.id === id)!;
+            const rate = node.range ? Math.round(node.range[1] / 2) : 1000e6;
+            const off = { ...st, [id]: 0 };
+            const asked = driverRate(chip, session, off, id, rate, false);
+            const set = driverRate(chip, session, off, id, rate, true);
+            assert.ok(asked.ok && set.ok, id);
+            assert.equal(asked.rate, set.rate, id);
+            assert.ok(Math.abs(set.rate - rate) <= rate * 0.05, `${id}: ${set.rate}`);
+            assert.equal(set.state![id], set.rate, id);
+            assert.equal(evaluateWithDriver(chip, session, set.state!).freq[id], set.rate, id);
+        }
+    });
+}

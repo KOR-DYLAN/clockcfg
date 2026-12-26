@@ -10,6 +10,7 @@ import type {
     Sheet,
     State,
 } from '../shared/types';
+import { isBypassed } from '../shared/rate-formula.js';
 import { inputsOf } from '../shared/structure.js';
 
 export { inputsOf };
@@ -96,6 +97,12 @@ export function sheetOf(node: ClockNode): string {
 
 export function consumersOf(id: string): ClockNode[] {
     return index().users.get(id) ?? [];
+}
+
+/** To put behind the rate of a node: a PLL that is off can pass its input on. */
+export function bypassNote(node: ClockNode | undefined): string {
+    const freq = app.result?.freq;
+    return node && freq && isBypassed(node, app.state, freq) ? ' (bypass)' : '';
 }
 
 /**
