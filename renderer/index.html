@@ -50,15 +50,26 @@
                     <h1 id="title">Clock Configuration</h1>
                     <span class="btns" role="group" aria-label="View">
                         <button id="diagramBtn" aria-pressed="true">Diagram</button>
-                        <button
-                            id="treeBtn"
-                            aria-pressed="false"
-                            title="Edit the clock tree (Ctrl+F: find a clock)"
-                        >
+                        <button id="treeBtn" aria-pressed="false" title="Edit the clock tree">
                             Tree
                         </button>
                     </span>
                     <span class="grow"></span>
+                    <div id="findBox">
+                        <input
+                            type="text"
+                            id="findInput"
+                            role="combobox"
+                            aria-expanded="false"
+                            aria-controls="findList"
+                            aria-autocomplete="list"
+                            aria-label="Find a node"
+                            placeholder="Find a node (Ctrl+F)"
+                            autocomplete="off"
+                            spellcheck="false"
+                        />
+                        <div id="findList" role="listbox" aria-label="Nodes" hidden></div>
+                    </div>
                     <span id="layoutTools" hidden>
                         <label class="chk"
                             ><input type="checkbox" id="snapChk" checked /> Snap 10px</label
