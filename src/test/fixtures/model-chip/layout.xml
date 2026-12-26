@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Default node positions of the STM32F407. "Save layout" writes the same format. -->
-<layout chip="stm32f407" version="1">
+<!-- Default node positions of the model chip. "Save layout" writes the same format. -->
+<layout chip="model-chip" version="1">
     <sheet id="pll">
         <node id="HSI" x="20" y="50"/>
         <node id="HSE" x="20" y="170"/>

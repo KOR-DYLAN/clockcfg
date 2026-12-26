@@ -1,8 +1,8 @@
-# STM32F407: chip wide information and the list of sheets.
+# Model chip of the tests: chip wide information and the list of sheets.
 # Each sheet (subsystem) is a file of its own; default node positions are in layout.xml.
 
-chip: STM32F407
-title: STM32F407 Clock Tree (VDD 2.7-3.6V)
+chip: MODEL
+title: Model Clock Tree
 
 flash:
     node: HCLK
