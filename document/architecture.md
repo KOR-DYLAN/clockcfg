@@ -48,6 +48,10 @@
 ## 빌드 구성
 
 - `npm run build:ts`: `tsc`로 main·백엔드·테스트는 CommonJS(`dist/node/`), 화면은 ES 모듈(`dist/web/`)로 컴파일합니다.
+- `npm run test:gui`: 실제 앱을 띄워 검사합니다(`src/gui/`). `app.ts`가 Chromium 디버깅 파이프(`--remote-debugging-pipe`)로 키와 마우스를 보내고 화면을 읽으므로 추가 패키지가 없습니다. 테스트마다 앱과 데이터 디렉터리가 따로이고, 사용자의 프로젝트와 설정은 건드리지 않습니다. Linux에서는 화면 없이 돌고, 다른 시스템에서는 창이 잠깐씩 보입니다.
+  - `diagram.test.ts`, `dialogs.test.ts`: 저장소의 예제 칩과 내장 평가기. 라이브러리가 없어도 돕니다.
+  - `libraries.test.ts`: `chips/`와 라이브러리가 있는 모든 칩. 칩 이름이나 노드 이름을 쓰지 않습니다. 없으면 건너뜁니다.
+  - 실패하면 그 순간의 화면을 임시 디렉터리에 PNG로 남기고 경로를 출력합니다. 페이지의 예외나 `console.error`도 실패입니다.
 - `npm run build:addon`: node-gyp로 `native/`를 빌드합니다. Node-API라서 Node와 Electron에서 같은 바이너리를 씁니다.
 - 칩셋 드라이버(clk_sim 라이브러리)는 빌드하지 않고 `prebuilt/lib/<platform>-<arch>/`의 파일을 씁니다.
 - `npm run chipgen -- <target>...`: clk_sim 라이브러리에서 칩 정의를 생성합니다.

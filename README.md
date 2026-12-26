@@ -53,6 +53,7 @@ npm install        # Electron, TypeScript 설치
 npm run build      # 애드온(native/), TypeScript(dist/)
 npm start          # TypeScript를 다시 컴파일하고 실행
 npm test           # 선택: 테스트 (build 이후)
+npm run test:gui   # 선택: 실제 앱을 띄워 화면을 검사 (build 이후)
 npm run lint       # 선택: 코드 스타일 검사
 npm run chipgen    # 선택: clk_sim 라이브러리에서 칩 정의 다시 생성 (chips/<칩>/을 덮어씀)
 ```
@@ -69,6 +70,7 @@ npm run chipgen    # 선택: clk_sim 라이브러리에서 칩 정의 다시 생
 | 변수 | 설명 |
 |---|---|
 | `CLOCKCFG_DATA` | `projects/`, `layouts/`를 둘 디렉터리 (기본: 소스에서 실행하면 저장소, 패키징하면 사용자 데이터 폴더) |
+| `CLOCKCFG_CHIPS` | 칩 정의를 찾는 디렉터리 (기본: `chips/`) |
 | `CLOCKCFG_DRIVERS` | clk_sim 라이브러리를 찾는 디렉터리 (기본: `prebuilt/lib/<platform>-<arch>/`) |
 
 ## 디렉터리 구조

@@ -20,7 +20,7 @@ function config(): BackendConfig {
     // projects/ and layouts/: in the source tree when run from it, per user when installed
     const dataDir = process.env.CLOCKCFG_DATA || (app.isPackaged ? app.getPath('userData') : ROOT);
     return {
-        chipsDir: path.join(ROOT, 'chips'),
+        chipsDir: process.env.CLOCKCFG_CHIPS || path.join(ROOT, 'chips'),
         dataDir,
         driverDir: process.env.CLOCKCFG_DRIVERS || unpacked(DEFAULT_PREBUILT_LIB_DIR),
         addonPath: unpacked(path.join(ROOT, 'native', 'build', 'Release', 'clk_sim_addon.node')),
