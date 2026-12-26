@@ -19,6 +19,7 @@ import { button, byId, html, option, setStatus, svgRoot, isTyping } from './dom.
 import { formatClock, formatError, formatHex, formatHz } from './format.js';
 import { layoutChanged, pushUndo } from './layout-edit.js';
 import { dismissModal, isModalOpen } from './modal.js';
+import { isPinned, setPinned } from './pins.js';
 import { openSequence } from './sequence-dialog.js';
 import { canSolve, openSolver } from './solver-dialog.js';
 import {
@@ -275,11 +276,26 @@ function line(list: HTMLDListElement, name: string, value: string): HTMLElement 
     return cell;
 }
 
+function pinButton(node: ClockNode): Editor {
+    const pin = button('Pin', () => {
+        setPinned(node.id, !isPinned(node.id));
+        paint();
+    });
+    const sync = (): void => {
+        const pinned = isPinned(node.id);
+        pin.ariaPressed = String(pinned);
+        pin.title = pinned
+            ? 'Take this clock out of the summary'
+            : 'Keep this clock in the summary';
+    };
+    return { element: pin, sync };
+}
+
 function buildHeader(node: ClockNode): HTMLElement {
     const header = html('h2');
     const close = button('\u00d7', () => select(null));
     close.title = 'Close (Esc)';
-    header.append(html('span', '', node.label), close);
+    header.append(html('span', '', node.label), use(pinButton(node)), close);
     return header;
 }
 
