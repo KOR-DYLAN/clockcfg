@@ -593,6 +593,21 @@ static napi_value get_spread(napi_env env, napi_callback_info info) {
     return result(env, rc, obj);
 }
 
+/* getRateFormula(handle, node) -> string, empty if not known */
+static napi_value get_rate_formula(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2];
+    const clk_sim_api_t *api;
+    napi_get_cb_info(env, info, &argc, argv, 0, 0);
+    api = argc >= 2 ? get_api(env, argv[0]) : 0;
+    if (!api) {
+        THROW(env, "bad call");
+    }
+    return str_val(env, HAS(api, get_rate_formula)
+                            ? api->get_rate_formula(get_u32(env, argv[1]))
+                            : 0);
+}
+
 /* setSpread(handle, node, freq, depth) */
 static napi_value set_spread(napi_env env, napi_callback_info info) {
     size_t argc = 4;
@@ -875,6 +890,7 @@ static napi_value init(napi_env env, napi_value exports) {
                {"setParams", set_params},
                {"getSpread", get_spread},
                {"setSpread", set_spread},
+               {"getRateFormula", get_rate_formula},
                {"getSettleTime", get_settle_time},
                {"muxSetValue", mux_set_value},
                {"muxGetValue", mux_get_value},

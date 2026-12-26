@@ -680,6 +680,31 @@ main {
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
 }
+.kv .calc {
+    grid-column: 1 / -1;
+    text-align: left;
+    padding: 6px 8px;
+    border-left: 2px solid var(--line);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.calc .formula {
+    color: var(--mute);
+}
+.calc .bad {
+    color: var(--err);
+}
+.calc ol {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.calc li {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+}
 .kv dd.bad {
     color: var(--err);
 }

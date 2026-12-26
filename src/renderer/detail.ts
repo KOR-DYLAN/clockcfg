@@ -2,6 +2,7 @@
  * Panel of the selected node: its values, clock limits, "set rate", port toggle and registers.
  */
 import type { ClockNode, DecodeResult, FieldView, RateResult, RegisterView } from '../shared/types';
+import { calculate, formatFormula, rateSteps } from '../shared/rate-formula.js';
 import { api } from './api.js';
 import { applyChanges, evaluate, paint } from './controller.js';
 import { build, setSelected, showSheet } from './diagram.js';
@@ -35,6 +36,7 @@ interface LiveCells {
     frequency: HTMLElement;
     usage?: HTMLElement;
     status: HTMLElement;
+    calculation: HTMLElement;
 }
 
 /** What the panel was built for; it is rebuilt only when this changes. */
@@ -143,6 +145,7 @@ export function updateDetail(): void {
     const messages = new Set(result.errors.filter((e) => e.id === node.id).map((e) => e.msg));
 
     editors.forEach((e) => e.sync());
+    updateCalculation(node);
     live.frequency.textContent = formatClock(hz);
     live.frequency.className = messages.size ? 'bad' : '';
     if (live.usage) {
@@ -159,6 +162,60 @@ export function updateDetail(): void {
             updateRegister(widgets, register);
         }
     }
+}
+
+/** Text with exponents (`2^3`) raised. */
+function mathText(className: string, text: string): HTMLElement {
+    const element = html('div', className);
+    text.split(/\^(\w+)/).forEach((part, i) => {
+        element.append(i % 2 ? html('sup', '', part) : part);
+    });
+    return element;
+}
+
+/** The formula of the node, and the way from the source to it in numbers. */
+function updateCalculation(node: ClockNode): void {
+    const box = live.calculation;
+    const result = app.result!;
+    const steps = rateSteps(nodeById, node.id, app.state, result);
+    const own = steps.at(-1)!;
+    const names = (name: string): string => (name === 'fin' ? 'Fin' : name.toUpperCase());
+    const { text, hz, stoppedBy } = calculate(steps, formatHz);
+    const rate = result.freq[node.id] ?? 0;
+
+    const parts: HTMLElement[] = [];
+    if (own.kind === 'bypass') {
+        parts.push(html('div', '', 'off: passes its input'));
+    }
+    if (own.formula && own.kind !== 'stop') {
+        parts.push(mathText('formula', `Fout = ${formatFormula(own.formula, names)}`));
+    }
+    if (stoppedBy !== undefined) {
+        parts.push(html('div', '', `no clock: ${stoppedBy} is off`));
+    } else if (text && own.kind !== 'source') {
+        parts.push(mathText('numbers', `= ${text}`));
+        if (text !== formatHz(hz)) {
+            parts.push(html('div', '', `= ${formatHz(hz)}`));
+        }
+        // the formula does not cover everything a chipset does
+        if (Math.abs(hz - rate) > Math.max(2, rate * 1e-6)) {
+            parts.push(html('div', 'bad', `the evaluation gives ${formatClock(rate)}`));
+        }
+    }
+    const shown = steps.filter((s) => s.kind !== 'pass' && s !== own);
+    if (stoppedBy === undefined && shown.length) {
+        const way = html('ol');
+        for (const step of [...shown, own]) {
+            const item = html('li');
+            const link = button(step.id, () => select(step.id));
+            link.className = 'link';
+            item.append(link, html('span', '', formatClock(step.hz)));
+            way.append(item);
+        }
+        parts.push(way);
+    }
+    box.replaceChildren(...parts);
+    box.hidden = !parts.length;
 }
 
 /* ---- building the panel --------------------------------------------------------------------- */
@@ -215,6 +272,8 @@ function buildValues(node: ClockNode): HTMLDListElement {
         line(list, 'Used by', `${users} node${users > 1 ? 's' : ''}`);
     }
     const frequency = line(list, 'Frequency', '');
+    const calculation = html('dd', 'calc');
+    list.append(calculation);
 
     let usage: HTMLElement | undefined;
     const limit = limitOf(node);
@@ -229,7 +288,7 @@ function buildValues(node: ClockNode): HTMLDListElement {
     const status = line(list, 'Status', '');
     status.className = 'bad';
 
-    live = { frequency, usage, status };
+    live = { frequency, usage, status, calculation };
     return list;
 }
 

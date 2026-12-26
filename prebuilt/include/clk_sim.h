@@ -221,6 +221,13 @@ typedef struct clk_sim_api {
      */
     int32_t (*get_spread)(uint32_t node_id, uint8_t *out_on, uint32_t *out_freq, uint32_t *out_depth);
     int32_t (*set_spread)(uint32_t node_id, uint32_t freq, uint32_t depth);
+
+    /*
+     * How a node with parameters makes its rate while it runs, e.g. "fin * m / (p * 2^s)": `fin`
+     * is the rate of the input, the other names are parameters. Operators are + - * / ^ and
+     * parentheses. NULL if not known. A static string owned by the library, known after init().
+     */
+    const char *(*get_rate_formula)(uint32_t node_id);
 } clk_sim_api_t;
 
 /* Entry point function pointer type: symbol is "clk_sim_<target_lower>_get_api". */

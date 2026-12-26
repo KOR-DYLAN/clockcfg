@@ -161,8 +161,10 @@ export class DriverSession {
             }
         }
         const [spreadStatus, spread] = this.sim.getSpread(id);
+        const formula = this.sim.getRateFormula(id);
         return {
             fields,
+            ...(formula && { formula }),
             ...(spreadStatus === CLK_SIM_OK && { spread }),
         };
     }
