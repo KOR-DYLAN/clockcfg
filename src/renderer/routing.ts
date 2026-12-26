@@ -19,10 +19,8 @@ export interface Connection {
     to: Point;
     /** Below this y a wire can safely go back to the left. */
     bottom: number;
-    /** Leave the source vertically before crossing the long mux run (mux columns). */
-    dropFirst?: boolean;
-    /** PLL bottom center → post-div top center (stack inside the PLL cell). */
-    pllStack?: boolean;
+    /** From a node down to a part of it: first vertical, then into its left side. */
+    branch?: boolean;
 }
 
 export interface Junction extends Point {
@@ -57,7 +55,7 @@ const middle = (c: Connection): number => Math.round((c.from.x + c.to.x) / 2);
 function laneOffsets(connections: Connection[]): Map<string, number> {
     const columns = new Map<number, Map<string, number>>();
     for (const c of connections) {
-        if (!isForward(c) || c.from.y === c.to.y) {
+        if (c.branch || !isForward(c) || c.from.y === c.to.y) {
             continue;
         }
         const column = middle(c);
@@ -79,19 +77,8 @@ function laneOffsets(connections: Connection[]): Map<string, number> {
 /** Corner points of one wire. */
 function polyline(c: Connection, offsets: Map<string, number>): Point[] {
     const { from, to } = c;
-    if (c.pllStack) {
-        if (from.x === to.x) {
-            return [from, to];
-        }
-        const midY = Math.round((from.y + to.y) / 2);
-        return [from, { x: from.x, y: midY }, { x: to.x, y: midY }, to];
-    }
-    if (c.dropFirst) {
-        const stub = from.x + STUB;
-        if (from.y === to.y) {
-            return [from, { x: stub, y: from.y }, { x: to.x, y: to.y }];
-        }
-        return [from, { x: stub, y: from.y }, { x: stub, y: to.y }, to];
+    if (c.branch) {
+        return [from, { x: from.x, y: to.y }, to];
     }
     if (!isForward(c)) {
         // around: right, down, back to the left, to the input

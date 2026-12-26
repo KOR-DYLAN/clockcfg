@@ -3,26 +3,24 @@
  * All coordinates are relative to the top left corner of the node.
  */
 import {
-    muxBodyBottom,
-    muxLabelY,
+    inputPinY,
+    isCompactMux,
     MUX_ROW,
-    muxHeight,
-    muxInputY,
-    muxLabelCapacity,
-    muxNodeWidth,
-    muxOutputPinY,
+    muxBodyBottom,
     muxRowCount,
     muxTrapTop,
-    NODE_HEIGHT,
     NODE_WIDTH,
+    nodeHeight,
+    outputPinY,
     PIN_Y,
 } from '../shared/node-layout.js';
 import type { ClockNode } from '../shared/types';
 import { commitValue } from './controller.js';
-import { html, option, svg } from './dom.js';
+import { svg } from './dom.js';
 import { app } from './store.js';
+import { inputSelect, valueEditor, type Sync } from './widgets.js';
 
-export { NODE_WIDTH } from '../shared/node-layout.js';
+export type { Sync };
 /** Most the right side of a mux is shorter than the left, at the top and at the bottom. */
 const MUX_SLANT = 8;
 
@@ -35,21 +33,11 @@ export interface Geometry {
 }
 
 export function geometryOf(node: ClockNode): Geometry {
-    if (node.type !== 'mux') {
-        return {
-            width: NODE_WIDTH,
-            height: NODE_HEIGHT,
-            inputY: () => PIN_Y,
-            outputY: PIN_Y,
-        };
-    }
-    const rows = muxRowCount(node);
-    const width = muxNodeWidth(node);
     return {
-        width,
-        height: muxHeight(rows),
-        inputY: muxInputY,
-        outputY: muxOutputPinY(rows),
+        width: NODE_WIDTH,
+        height: nodeHeight(node),
+        inputY: (i) => inputPinY(node, i),
+        outputY: outputPinY(node),
     };
 }
 
@@ -71,6 +59,13 @@ export function drawShape(node: ClockNode, group: SVGGElement, geometry: Geometr
     switch (node.type) {
         case 'mux': {
             const rows = muxRowCount(node);
+            if (!rows) {
+                box(8);
+                const cy = bodyCenterY(geometry.height);
+                const d = `M14,${cy - 15} L34,${cy - 8} V${cy + 8} L14,${cy + 15} Z`;
+                svg('path', { class: 'sym', d }, group);
+                break;
+            }
             // One card-sized box so title, rows and footer share the same frame (no “floating” list).
             box(8);
             const top = muxTrapTop();
@@ -126,28 +121,31 @@ export function drawShape(node: ClockNode, group: SVGGElement, geometry: Geometr
 
 /* ---- controls ------------------------------------------------------------------------------- */
 
-/** Refreshes a control from app.state. */
-export type Sync = () => void;
+/** Characters of a node name (12px, semibold) and of a mux row that fit. */
+const LABEL_CHARS = 24;
+const ROW_CHARS = 21;
 
+/** Shortened in the middle: similar names tend to differ at the end. */
 function trimLabel(text: string, max: number): string {
-    return text.length > max ? text.slice(0, Math.max(1, max - 1)) + '\u2026' : text;
+    if (text.length <= max) {
+        return text;
+    }
+    const tail = Math.floor((max - 1) / 2);
+    return text.slice(0, max - 1 - tail) + '\u2026' + text.slice(-tail);
 }
 
-function label(node: ClockNode, group: SVGGElement, x: number, y: number, maxChars: number): void {
+function label(node: ClockNode, group: SVGGElement, x: number, y: number): void {
     const el = svg('text', { class: 'lbl', x, y }, group);
-    const full = node.label;
-    const show = node.type === 'mux' ? trimLabel(full, maxChars) : full;
-    el.textContent = show;
-    if (node.type === 'mux' && full.length > maxChars) {
-        svg('title', {}, el).textContent = full;
+    el.textContent = trimLabel(node.label, LABEL_CHARS);
+    if (node.label.length > LABEL_CHARS) {
+        svg('title', {}, el).textContent = node.label;
     }
 }
 
 /** One clickable row per input. */
 function muxRows(node: ClockNode, group: SVGGElement, geometry: Geometry): Sync {
     const W = geometry.width;
-    const maxChars = muxLabelCapacity(W);
-    label(node, group, 8, muxLabelY(), maxChars);
+    label(node, group, 8, 14);
 
     const list = svg('g', { class: 'mux-list' }, group);
 
@@ -164,7 +162,7 @@ function muxRows(node: ClockNode, group: SVGGElement, geometry: Geometry): Sync 
         svg('rect', background, row);
         svg('circle', { cx: 22, cy: y, r: 5 }, row);
         const name = svg('text', { x: 36, y: y + 4 }, row);
-        const show = trimLabel(source, maxChars);
+        const show = trimLabel(source, ROW_CHARS);
         name.textContent = show;
         if (source.length > show.length) {
             svg('title', {}, row).textContent = source;
@@ -227,50 +225,12 @@ function conditionalFactor(node: ClockNode, group: SVGGElement): Sync {
     };
 }
 
-/** Value editor of a divider, multiplier, PLL or adjustable oscillator. */
-function valueEditor(node: ClockNode): { element: HTMLElement; sync: Sync } | null {
-    if (node.values) {
-        const select = html('select');
-        select.append(...node.values.map((v) => option(v)));
-        select.onchange = () => commitValue(node.id, Number(select.value));
-        const sync = (): void => {
-            select.value = String(app.state[node.id]);
-        };
-        return { element: select, sync };
-    }
-    if (!node.range && node.type !== 'pll') {
-        return null;
-    }
-
-    const input = html('input');
-    input.type = 'number';
-    // oscillators and PLLs are edited in MHz
-    const scale = node.type === 'source' || node.type === 'pll' ? 1e6 : 1;
-    input.step = scale > 1 ? '0.001' : '1';
-    input.min = String((node.range?.[0] ?? 0) / scale);
-    if (node.range) {
-        input.max = String(node.range[1] / scale);
-    }
-    input.oninput = () => {
-        if (input.value !== '' && !isNaN(+input.value)) {
-            commitValue(node.id, +input.value * scale);
-        }
-    };
-    const sync = (): void => {
-        // do not overwrite what is being typed
-        if (document.activeElement !== input) {
-            input.value = String((app.state[node.id] as number) / scale);
-        }
-    };
-    return { element: input, sync };
-}
-
 /** The interactive part of a node. Returns how to refresh it, or null if it is static. */
 export function drawControl(node: ClockNode, group: SVGGElement, geometry: Geometry): Sync | null {
-    if (node.type === 'mux') {
+    if (muxRowCount(node) > 0) {
         return muxRows(node, group, geometry);
     }
-    label(node, group, 10, 17, 999);
+    label(node, group, 10, 17);
     if (node.type === 'gate') {
         return gateSwitch(node, group, geometry.width, geometry.height);
     }
@@ -278,12 +238,12 @@ export function drawControl(node: ClockNode, group: SVGGElement, geometry: Geome
         return conditionalFactor(node, group);
     }
 
-    const editor = valueEditor(node);
+    const editor = isCompactMux(node) ? inputSelect(node) : valueEditor(node, 'typing');
     if (!editor) {
         return null;
     }
     // the symbol on the left takes less room than the square wave
-    const hasSymbol = ['divider', 'multiplier', 'source', 'pll'].includes(node.type);
+    const hasSymbol = ['divider', 'multiplier', 'source', 'pll', 'mux'].includes(node.type);
     const x = hasSymbol ? 44 : 50;
     const cy = bodyCenterY(geometry.height);
     const holder = svg(

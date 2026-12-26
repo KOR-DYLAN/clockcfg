@@ -42,13 +42,15 @@ test('a single wire bends in the middle', () => {
     assert.equal(routeAll([wire('A', 0, 0, 100, 40)]).paths[0], 'M0,0 H50 V40 H100');
 });
 
-test('pll stack wire runs from bottom center to top center', () => {
-    const conn: Connection = {
-        net: 'pll0>pll0_div',
-        from: { x: 381, y: 590 },
-        to: { x: 381, y: 622 },
-        bottom: 700,
-        pllStack: true,
-    };
-    assert.equal(routeAll([conn]).paths[0], 'M381,590 V622');
+test('the dividers of a PLL branch off one trunk below it', () => {
+    const branch = (y: number): Connection => ({
+        net: 'pll>',
+        from: { x: 20, y: 76 },
+        to: { x: 44, y },
+        bottom: 500,
+        branch: true,
+    });
+    const { paths, junctions } = routeAll([branch(130), branch(220)]);
+    assert.deepEqual(paths, ['M20,76 V130 H44', 'M20,76 V220 H44']);
+    assert.deepEqual(junctions, [{ net: 'pll>', x: 20, y: 130 }]);
 });
