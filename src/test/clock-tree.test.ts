@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockTree, treeText } from '../shared/clock-tree';
+import { clockTree, treeText, treeView } from '../shared/clock-tree';
+import { sameLayout } from '../shared/state-diff';
 import type { ClockNode } from '../shared/types';
 
 const node = (n: Partial<ClockNode> & { id: string; type: ClockNode['type'] }): ClockNode => ({
@@ -47,4 +48,62 @@ test('each clock sits below the clock it runs from now', () => {
             [2, 'bus'],
         ],
     );
+});
+
+test('a clock behind a gate that is off does not run', () => {
+    const nodes = [
+        node({ id: 'in10', type: 'source', freq: 0 }),
+        node({ id: 'in2', type: 'source', freq: 0 }),
+        node({ id: 'osc', type: 'source', freq: 24e6 }),
+        node({ id: 'pll', type: 'pll', in: 'osc', default: 0 }),
+        node({ id: 'bus', type: 'gate', in: 'osc', default: false }),
+        node({ id: 'uart', type: 'gate', in: 'bus', default: true }),
+    ];
+    const freq = { in10: 0, in2: 0, osc: 24e6, pll: 24e6, bus: 0, uart: 0 };
+    const lines = clockTree(nodes, {}, freq, { ...freq, bus: 24e6, uart: 24e6 });
+    assert.deepEqual(
+        lines.map((l) => [l.name, l.hz, l.setHz, l.status]),
+        [
+            ['osc', 24e6, 24e6, 'on'],
+            ['pll', 24e6, 24e6, 'pll-off'],
+            ['bus', 0, 24e6, 'off'],
+            ['uart', 0, 24e6, 'no-input'],
+            // unused sources last, in the order of their numbers
+            ['in2', 0, 0, 'off'],
+            ['in10', 0, 0, 'off'],
+        ],
+    );
+    assert.match(
+        treeText(lines).split('\n')[3],
+        /rate: +0 \[Hz\], enabled, no input clock, set to 24,000,000 \[Hz\]$/,
+    );
+});
+
+test('filter and collapsed clocks', () => {
+    const nodes = [
+        node({ id: 'osc', type: 'source', freq: 1 }),
+        node({ id: 'bus', type: 'gate', in: 'osc', default: true }),
+        node({ id: 'uart0', type: 'gate', in: 'bus', default: true }),
+        node({ id: 'i2c', type: 'gate', in: 'bus', default: true }),
+        node({ id: 'uart1', type: 'gate', in: 'osc', default: true }),
+    ];
+    const lines = clockTree(nodes, {}, {});
+    const names = (filter: string, ...collapsed: string[]): string[] =>
+        treeView(lines, filter, new Set(collapsed)).rows.map((i) => lines[i].name);
+
+    assert.deepEqual(names(''), ['osc', 'bus', 'uart0', 'i2c', 'uart1']);
+    assert.deepEqual(names('', 'bus'), ['osc', 'bus', 'uart1']);
+    assert.deepEqual(names('', 'osc', 'bus'), ['osc']);
+    // the clocks above a match are shown, but do not count
+    assert.deepEqual(names(' UART '), ['osc', 'bus', 'uart0', 'uart1']);
+    assert.deepEqual([...treeView(lines, 'uart', new Set()).matches], ['uart0', 'uart1']);
+    assert.deepEqual(names('nothing'), []);
+});
+
+test('layouts are the same whatever the order of their nodes', () => {
+    const a = { n: { x: 1, y: 2 }, m: { x: 3, y: 4, port: true } };
+    assert.ok(sameLayout(a, { m: { port: true, x: 3, y: 4 }, n: { y: 2, x: 1 } }));
+    assert.ok(!sameLayout(a, { ...a, n: { x: 1, y: 3 } }));
+    assert.ok(!sameLayout(a, { ...a, m: { x: 3, y: 4 } }));
+    assert.ok(!sameLayout(a, { n: a.n }));
 });

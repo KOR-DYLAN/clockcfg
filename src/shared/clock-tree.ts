@@ -6,13 +6,28 @@
  */
 import type { ClockNode, State, Value } from './types';
 
+/**
+ * on: running. off: switched off itself (gate, PLL, unused source). no-input: its own switches are
+ * on, but the clock it runs from is not running. pll-off: a PLL that is switched off while the
+ * simulator still reports a rate at its output.
+ */
+export type TreeStatus = 'on' | 'off' | 'no-input' | 'pll-off';
+
 export interface TreeLine {
     depth: number;
     /** Name of the clock: the driver clock, else the node id. */
     name: string;
     /** Node whose output is the clock, to show it in the diagram. */
     node: string;
+    /** Rate at the output, as in the diagram: 0 behind a gate that is off. */
     hz: number;
+    /** Rate the clock is set to, whether it is gated off or not. */
+    setHz: number;
+    status: TreeStatus;
+    /** The clock it runs from now. */
+    source?: string;
+    /** Nodes of the clock, in the order it passes through them. */
+    members: string[];
     /** Settings, e.g. "sel: pll0", "div: 2", "enabled". */
     details: string[];
 }
@@ -56,6 +71,17 @@ function detailsOf(node: ClockNode, state: State): string[] {
     }
 }
 
+function statusOf(unit: Unit, state: State, hz: number, hasInput: boolean): TreeStatus {
+    const isOff = (n: ClockNode): boolean =>
+        (n.type === 'gate' && !settingOf(n, state)) ||
+        (n.type === 'pll' && settingOf(n, state) === 0);
+    const switchedOff = unit.members.some(isOff);
+    if (hz > 0) {
+        return switchedOff ? 'pll-off' : 'on';
+    }
+    return switchedOff || !hasInput ? 'off' : 'no-input';
+}
+
 function unitsOf(nodes: ClockNode[]): Map<string, Unit> {
     const byName = new Map<string, ClockNode[]>();
     for (const n of nodes) {
@@ -79,7 +105,11 @@ function unitsOf(nodes: ClockNode[]): Map<string, Unit> {
     return units;
 }
 
-/** Lines of the tree, depth first, clocks in the order of the chip description. */
+/**
+ * Lines of the tree, depth first, clocks in the order of the chip description; sources that
+ * neither run nor feed anything come last. `freq` are the rates of the diagram, `freqHw` those
+ * without regard to gates.
+ */
 export function clockTree(
     nodes: ClockNode[],
     state: State,
@@ -114,24 +144,81 @@ export function clockTree(
         }
         seen.add(unit.name);
         const tail = unit.tail.id;
-        const hz = freqHw !== undefined ? (freqHw[tail] ?? freq[tail] ?? 0) : (freq[tail] ?? 0);
+        const hz = freq[tail] ?? 0;
+        const source = currentInput(unit.head, state);
         lines.push({
             depth,
             name: unit.name,
             node: tail,
             hz,
+            setHz: freqHw?.[tail] ?? hz,
+            status: statusOf(unit, state, hz, source !== undefined),
+            source,
+            members: unit.members.map((n) => n.id),
             details: unit.members.flatMap((n) => detailsOf(n, state)),
         });
         for (const child of children.get(unit.name) ?? []) {
             visit(child, depth + 1);
         }
     };
-    roots.forEach((unit) => visit(unit, 0));
+    const idle = (unit: Unit): boolean => !freq[unit.tail.id] && !children.has(unit.name);
+    roots.filter((unit) => !idle(unit)).forEach((unit) => visit(unit, 0));
+    roots
+        .filter(idle)
+        .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
+        .forEach((unit) => visit(unit, 0));
     // clocks in a loop of muxes have no root
     for (const unit of units.values()) {
         visit(unit, 0);
     }
     return lines;
+}
+
+export interface TreeView {
+    /** Indexes of the lines to show, in order. */
+    rows: number[];
+    /** Names that match the filter; the other rows are the clocks they run from. */
+    matches: Set<string>;
+}
+
+/** The lines left by a name filter and by collapsed clocks. */
+export function treeView(
+    lines: TreeLine[],
+    filter: string,
+    collapsed: ReadonlySet<string>,
+): TreeView {
+    const wanted = filter.trim().toLowerCase();
+    const matches = new Set<string>();
+    const kept = new Set<number>();
+    const path: number[] = [];
+    lines.forEach((line, i) => {
+        path.length = line.depth;
+        path.push(i);
+        if (line.name.toLowerCase().includes(wanted)) {
+            matches.add(line.name);
+            path.forEach((k) => kept.add(k));
+        }
+    });
+
+    const rows: number[] = [];
+    let hiddenBelow = Infinity;
+    lines.forEach((line, i) => {
+        if (line.depth > hiddenBelow) {
+            return;
+        }
+        hiddenBelow = Infinity;
+        if (kept.has(i)) {
+            rows.push(i);
+            if (collapsed.has(line.name)) {
+                hiddenBelow = line.depth;
+            }
+        }
+    });
+    return { rows, matches };
+}
+
+export function hasChildren(lines: TreeLine[], i: number): boolean {
+    return (lines[i + 1]?.depth ?? 0) > lines[i].depth;
 }
 
 const NAME_WIDTH = 56;
@@ -140,8 +227,14 @@ const NAME_WIDTH = 56;
 export function treeLineText(line: TreeLine): string {
     const name = ' '.repeat(4 * line.depth) + line.name;
     const rate = Math.round(line.hz).toLocaleString('en-US').padStart(15);
-    const details = line.details.length ? ', ' + line.details.join(', ') : '';
-    return `${name.padEnd(NAME_WIDTH)} rate: ${rate} [Hz]${details}`;
+    const notes = [...line.details];
+    if (line.status === 'no-input') {
+        notes.push('no input clock');
+    }
+    if (!line.hz && line.setHz) {
+        notes.push(`set to ${Math.round(line.setHz).toLocaleString('en-US')} [Hz]`);
+    }
+    return `${name.padEnd(NAME_WIDTH)} rate: ${rate} [Hz]${notes.map((n) => ', ' + n).join('')}`;
 }
 
 export function treeText(lines: TreeLine[]): string {

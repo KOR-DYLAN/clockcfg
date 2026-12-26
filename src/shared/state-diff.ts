@@ -1,4 +1,4 @@
-import type { Change, State, Value } from './types';
+import type { Change, Layout, State, Value } from './types';
 
 const sameValue = (a: Value | undefined, b: Value | undefined): boolean => {
     if (a === b) {
@@ -26,4 +26,19 @@ export function stateChanges(from: State, to: State): Change[] {
     }
     changes.sort((a, b) => a.id.localeCompare(b.id));
     return changes;
+}
+
+/** The same nodes at the same positions, with the same port flags. */
+export function sameLayout(a: Layout, b: Layout): boolean {
+    const ids = Object.keys(a);
+    return (
+        ids.length === Object.keys(b).length &&
+        ids.every(
+            (id) =>
+                b[id] !== undefined &&
+                a[id].x === b[id].x &&
+                a[id].y === b[id].y &&
+                a[id].port === b[id].port,
+        )
+    );
 }
