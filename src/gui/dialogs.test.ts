@@ -181,7 +181,7 @@ describe('dialogs', { concurrency: 3 }, () => {
         const data = temporaryData();
         try {
             await withApp({ data }, async (app) => {
-                assert.equal(await app.evaluate('innerWidth'), 1400);
+                assert.equal(await app.evaluate('outerWidth'), 1400);
                 await change(app, 'VCO', 200);
             });
             const file = path.join(data, 'user', 'window.json');
@@ -191,7 +191,7 @@ describe('dialogs', { concurrency: 3 }, () => {
             await withApp({ data }, async (app) => {
                 assert.equal(await app.setting('VCO'), 200);
                 assert.equal(await app.rate('SYSCLK'), 100e6);
-                assert.equal(await app.evaluate('innerWidth'), 1000);
+                assert.equal(await app.evaluate('outerWidth'), 1000);
             });
             const { bounds } = JSON.parse(fs.readFileSync(file, 'utf8'));
             assert.deepEqual(bounds, { x: 50, y: 60, width: 1000, height: 700 });

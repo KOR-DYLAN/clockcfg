@@ -644,7 +644,10 @@ export function createBackend(config: BackendConfig): Request {
         (handler: (name: string, body: Body) => unknown, check: (name: string) => boolean) =>
         (name: string, body: Body): unknown => {
             if (!check(name)) {
-                fail(400, 'bad name (use letters, digits, _ and -; not starting with _)');
+                fail(
+                    400,
+                    'bad name (use letters, digits, _ and -; not starting with _, and no device name such as con)',
+                );
             }
             return handler(name, body);
         };

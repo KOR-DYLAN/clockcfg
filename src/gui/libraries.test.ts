@@ -113,8 +113,9 @@ describe('libraries', { concurrency: 3, skip: !installed.length && 'none install
             await app.evaluate(`t.showSheet(t.sheetOf(t.node('${pll}')), '${pll}')`);
             await app.clickOn(`t.element('${pll}').querySelector('.lbl')`, pll);
             if (Number(await app.setting(pll)) > 0) {
+                const before = await app.rate(pll);
                 await app.click('#detail .power');
-                await app.settled();
+                await app.until(`t.app.result.freq['${pll}'] !== ${before}`);
             }
             // a chipset stops the clock, or passes the input of the PLL on
             const off = (await app.rate(pll)) > 0 ? '(bypass)' : 'off';

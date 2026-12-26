@@ -1,0 +1,2 @@
+# the same line ends on Windows: Prettier and the shell scripts need them
+* text=auto eol=lf

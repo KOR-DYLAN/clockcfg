@@ -151,6 +151,12 @@ dir=prebuilt/lib/$(node -p 'process.platform + "-" + process.arch')
 mkdir -p "$dir" && cp "$SIM_DIST"/lib/* "$dir"/
 ```
 
+Windows용 DLL은 Linux에서 MinGW로 만들 수 있습니다. 시뮬레이터 저장소에서 `library/build.sh --windows`를 실행하면 `library/build/windows/dist/lib/`에 생깁니다.
+
+```
+mkdir -p prebuilt/lib/win32-x64 && cp "$SIM_DIST"/lib/*.dll prebuilt/lib/win32-x64/
+```
+
 ## 앱 동작
 
 - `evaluate`, `solve`: 드라이버가 있으면 그것으로 계산·검증(`engine:"driver"`), 없거나 로드에 실패하면 내장 평가기(`engine:"model"`, `driver_warning`에 이유).

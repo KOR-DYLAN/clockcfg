@@ -13,8 +13,11 @@ import { parseLayout } from './layout-xml';
 
 export class ChipNotFound extends Error {}
 
+/** Windows takes these for devices, with any ending: such a file cannot be saved there. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+
 export const validName = (s: unknown): s is string =>
-    typeof s === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(s);
+    typeof s === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(s) && !DEVICE_NAME.test(s);
 
 const NODE_TYPES = new Set([
     'source',

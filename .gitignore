@@ -2,6 +2,7 @@ node_modules/
 dist/
 build/
 native/build/
+native/win32-x64/
 .claude/*
 *.log
 CLAUDE.md
