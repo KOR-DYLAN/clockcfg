@@ -31,10 +31,8 @@ function unitOf(hz: number): [string, number] {
     return ['Hz', 1];
 }
 
-export function formatLimit(limit: Limit | null): string {
-    if (!limit) {
-        return '';
-    }
+/** Limits in short, for the diagram: `25\u20133200 MHz`, `\u2264 168 MHz`, `?` if unknown. */
+export function formatLimit(limit: Limit): string {
     const { max } = limit;
     // "0 Hz to" says nothing
     const min = limit.min || undefined;
@@ -48,7 +46,10 @@ export function formatLimit(limit: Limit | null): string {
         const high = +(max / divisor).toPrecision(6);
         return `${low}\u2013${high} ${unit}`;
     }
-    return max !== undefined ? `\u2264 ${formatHz(max)}` : `\u2265 ${formatHz(min ?? 0)}`;
+    if (max !== undefined) {
+        return `\u2264 ${formatHz(max)}`;
+    }
+    return min !== undefined ? `\u2265 ${formatHz(min)}` : '?';
 }
 
 export function formatHex(value: number, width = 8): string {

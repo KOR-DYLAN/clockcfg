@@ -106,13 +106,22 @@ export function isPort(node: ClockNode): boolean {
     return app.positions[node.id]?.port ?? node.port ?? node.type === 'source';
 }
 
-/** Clock limits of a node (Hz). Adjustable sources and PLLs show their allowed range instead. */
-export function limitOf(node: ClockNode): Limit | null {
+/**
+ * Clock limits of a node (Hz); an end that is not known is left out. The range of a setting is
+ * only what can be entered; it stands for the limits if no library is there to tell them.
+ */
+export function limitOf(node: ClockNode): Limit {
     if (node.limit) {
         return node.limit;
     }
-    if ((node.type === 'source' || node.type === 'pll') && node.range) {
-        return { min: node.range[0], max: node.range[1] };
+    const { limits } = chip();
+    if (limits) {
+        return limits[node.id] ?? {};
     }
-    return null;
+    if ((node.type === 'source' || node.type === 'pll') && node.range) {
+        const [min, max] = node.range;
+        // 0 turns the clock off
+        return { ...(min > 0 && { min }), max };
+    }
+    return {};
 }

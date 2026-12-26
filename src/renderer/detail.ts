@@ -156,7 +156,7 @@ export function updateDetail(): void {
     live.frequency.textContent = formatClock(hz);
     live.frequency.className = messages.size ? 'bad' : '';
     if (live.usage) {
-        const percent = limit?.max && hz ? `${((hz / limit.max) * 100).toFixed(1)} % of max` : '';
+        const percent = limit.max && hz ? `${((hz / limit.max) * 100).toFixed(1)} % of max` : '';
         live.usage.textContent = percent;
     }
     updateStatus(node, result.errors);
@@ -306,9 +306,9 @@ function buildValues(node: ClockNode): HTMLDListElement {
 
     let usage: HTMLElement | undefined;
     const limit = limitOf(node);
-    if (limit) {
-        line(list, 'Min clock', limit.min !== undefined ? formatHz(limit.min) : '\u2014');
-        line(list, 'Max clock', limit.max !== undefined ? formatHz(limit.max) : '\u2014');
+    line(list, 'Min clock', limit.min !== undefined ? formatHz(limit.min) : 'unknown');
+    line(list, 'Max clock', limit.max !== undefined ? formatHz(limit.max) : 'unknown');
+    if (limit.max !== undefined) {
         usage = line(list, 'Usage', '');
     }
     if (node.range && node.type !== 'source' && node.type !== 'pll') {
