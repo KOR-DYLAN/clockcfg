@@ -1,4 +1,4 @@
-// The sheets chipgen makes: for every shipped chip, and for one that does not exist.
+// The sheets chipgen makes: for the model chip, every local chip, and for one that does not exist.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -14,9 +14,13 @@ import { makeSheets, markPorts } from '../tools/chipgen/sheets';
 
 const chipsDir = path.join(ROOT, 'chips');
 
-for (const name of new ChipStore(chipsDir).list()) {
+const chips = [path.join(ROOT, 'src/test/fixtures'), chipsDir].flatMap((dir) =>
+    new ChipStore(dir).list().map((name) => [dir, name]),
+);
+
+for (const [dir, name] of chips) {
     test(`${name}: nodes do not overlap, clocks and PLL cells stay together`, () => {
-        const chip = loadChip(chipsDir, name);
+        const chip = loadChip(dir, name);
         for (const sheet of chip.sheets) {
             const here = chip.nodes.filter((n) => n.sheet === sheet.id);
             here.forEach((a, i) => {
