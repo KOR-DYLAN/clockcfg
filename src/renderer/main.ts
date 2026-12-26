@@ -41,6 +41,8 @@ async function start(): Promise<void> {
         const last = localStorage.getItem(LAST_CHIP);
         selector.value = last && chips.includes(last) ? last : chips[0];
         await loadChip(selector.value);
+    } else {
+        setStatus('no chip descriptions in chips/: see document/driver-api.md', true);
     }
 }
 
