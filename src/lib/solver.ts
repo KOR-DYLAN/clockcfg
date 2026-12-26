@@ -21,8 +21,25 @@ function bad(message: string): never {
 /** Ranges with more values than this are not enumerated. */
 const MAX_DOMAIN = 100000;
 
-/** Search steps before giving up. */
-const BUDGET = 30000000;
+/** Steps of one search before it is cut short; there is one for every tolerance. */
+const BUDGET = 5000000;
+
+/** Rates tried for one PLL. */
+const MAX_PLL_RATES = 512;
+
+/** Largest error of an answer that is offered beside a better one. */
+const NEAR = 0.05;
+
+/** Slack for rounding errors when a range is computed backwards. */
+const SLACK = 1e-9;
+
+/** What a PLL can do. */
+export interface PllRates {
+    /** Undefined if the rate cannot be set. */
+    range(id: string): { min: number; max: number } | undefined;
+    /** The rate it really makes if `hz` is asked for; undefined if it refuses. */
+    round(id: string, hz: number): number | undefined;
+}
 
 /** A node with indices instead of ids, so the search runs on plain arrays. */
 interface CompiledNode {
@@ -34,11 +51,11 @@ interface CompiledNode {
     ins: number[];
     factorFrom: number;
     factor: number;
-    /** source, pll: frequency. */
+    /** source: frequency. */
     src: number;
     min?: number;
     max?: number;
-    /** divider / multiplier: values that may be tried, ascending. */
+    /** divider / multiplier: values that may be tried, ascending. pll: rates, in order of preference. */
     domain: number[];
 }
 
@@ -58,8 +75,12 @@ interface Candidate {
     selection: number[];
     values: number[];
     error: number;
+    /** Running clocks outside the way to the targets that a changed PLL takes along. */
+    disturbed: number;
     /** Number of settings that differ from the current ones. */
     changed: number;
+    /** The inputs selected on the way, if a PLL changes. */
+    route?: string;
     sequence: number;
 }
 
@@ -145,10 +166,6 @@ function compile(chip: Chip, effective: State): Model {
                 node.factorFrom = indexOf(source.factor_from!);
                 node.factor = source.factor ?? 2;
             }
-            if (node.type === 'pll') {
-                const v = effective[node.id];
-                node.src = typeof v === 'number' ? v : Number(source.default ?? 0);
-            }
         }
         if (node.type === 'divider' || node.type === 'multiplier') {
             node.domain = domainOf(source.values, source.range);
@@ -164,10 +181,13 @@ function compile(chip: Chip, effective: State): Model {
 const isNumeric = (node: CompiledNode): boolean =>
     node.type === 'divider' || node.type === 'multiplier';
 
-/** Ordering of candidates: smallest error, then fewest changes, then found first. */
+/** Ordering: smallest error, then fewest disturbed clocks, fewest changes, found first. */
 function isBetter(a: Candidate, b: Candidate): boolean {
     if (Math.abs(a.error - b.error) > 1e-15) {
         return a.error < b.error;
+    }
+    if (a.disturbed !== b.disturbed) {
+        return a.disturbed < b.disturbed;
     }
     if (a.changed !== b.changed) {
         return a.changed < b.changed;
@@ -191,6 +211,13 @@ class Search {
     /** Nodes the targets depend on, and all others, both in dependency order. */
     private cone: number[] = [];
     private rest: number[] = [];
+    /** Nodes with a limit and all that lead to one: the others need no look outside the cone. */
+    private readonly limited: boolean[];
+    /** Rates a node of the cone may have so that the targets behind it can still be met. */
+    private readonly lowest: Float64Array;
+    private readonly highest: Float64Array;
+    /** PLLs of the cone that may change -> running clocks outside the cone that depend on them. */
+    private users = new Map<number, number>();
 
     constructor(
         private readonly model: Model,
@@ -199,7 +226,20 @@ class Search {
         private readonly currentValues: number[],
         private readonly targets: Target[],
         private readonly keep: number,
+        /** Running clocks behind every PLL that may change. */
+        private readonly dependents: Map<number, number[]>,
     ) {
+        this.limited = model.nodes.map((n) => n.min !== undefined || n.max !== undefined);
+        for (const i of [...model.order].reverse()) {
+            if (this.limited[i]) {
+                const { in: input, ins, factorFrom } = model.nodes[i];
+                [input, factorFrom, ...ins]
+                    .filter((k) => k >= 0)
+                    .forEach((k) => (this.limited[k] = true));
+            }
+        }
+        this.lowest = new Float64Array(model.nodes.length);
+        this.highest = new Float64Array(model.nodes.length);
         this.out = new Float64Array(model.nodes.length);
         this.selection = currentSelection.slice();
         this.values = currentValues.slice();
@@ -213,6 +253,8 @@ class Search {
     run(tolerance: number): void {
         this.tolerance = tolerance;
         this.best = [];
+        this.steps = 0;
+        this.truncated = false;
         this.sequence = 0;
         this.decided = this.model.nodes.map((n, i) => !(n.type === 'mux' && this.free[i]));
         this.selection = this.currentSelection.slice();
@@ -238,7 +280,7 @@ class Search {
             case 'gate':
                 return values[i] !== 0 ? out[node.in] : 0;
             case 'pll':
-                return out[node.in] > 0 && node.src > 0 ? node.src : 0;
+                return out[node.in] > 0 ? values[i] : 0;
             default:
                 return out[node.in];
         }
@@ -311,8 +353,92 @@ class Search {
             return;
         }
         this.cone = this.model.order.filter((i) => inCone[i]);
-        this.rest = this.model.order.filter((i) => !inCone[i]);
+        this.rest = this.model.order.filter((i) => !inCone[i] && this.limited[i]);
+        this.users = new Map(
+            this.cone
+                .filter((i) => this.dependents.has(i))
+                .map((i) => [i, this.dependents.get(i)!.filter((k) => !inCone[k]).length]),
+        );
+        // a target has to run
+        const closed = this.cone.filter(
+            (i) => this.model.nodes[i].type === 'gate' && this.free[i] && !this.values[i],
+        );
+        closed.forEach((i) => (this.values[i] = 1));
+        this.findBounds();
         this.enumerate(0);
+        closed.forEach((i) => (this.values[i] = 0));
+    }
+
+    /** What a node multiplies its input with, at least and at most. */
+    private gain(i: number): [number, number] {
+        const node = this.model.nodes[i];
+        if (node.type === 'mulcond') {
+            return [Math.min(1, node.factor), Math.max(1, node.factor)];
+        }
+        if (!isNumeric(node)) {
+            return [1, 1];
+        }
+        const { domain } = node;
+        const values = this.free[i] ? [domain[0], domain[domain.length - 1]] : [this.values[i]];
+        const gains = values.map((v) => (node.type === 'divider' ? 1 / v : v));
+        return [Math.min(...gains), Math.max(...gains)];
+    }
+
+    /** Go back from every target and note the rates that can still lead to it. */
+    private findBounds(): void {
+        for (const i of this.cone) {
+            this.lowest[i] = 0;
+            this.highest[i] = Infinity;
+        }
+        for (const { node, freq } of this.targets) {
+            let low = freq * (1 - this.tolerance) * (1 - SLACK);
+            let high = freq * (1 + this.tolerance) * (1 + SLACK);
+            for (let i = node; i >= 0;) {
+                this.lowest[i] = Math.max(this.lowest[i], low);
+                this.highest[i] = Math.min(this.highest[i], high);
+                const at = this.model.nodes[i];
+                if (at.type === 'pll') {
+                    break;
+                }
+                const [min, max] = this.gain(i);
+                low /= max;
+                high /= min;
+                i = at.type === 'mux' ? at.ins[this.selection[i]] : at.in;
+            }
+        }
+    }
+
+    /** The part of the domain of a divider or multiplier that keeps to the bounds. */
+    private usable(i: number): number[] {
+        const { type, domain, in: from } = this.model.nodes[i];
+        const input = this.out[from];
+        if (!(input > 0)) {
+            return [];
+        }
+        const [low, high] =
+            type === 'divider'
+                ? [input / this.highest[i], input / this.lowest[i]]
+                : [this.lowest[i] / input, this.highest[i] / input];
+        // first index with a value of at least `x`
+        const position = (x: number): number => {
+            let lo = 0;
+            let hi = domain.length;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (domain[mid] < x) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            return lo;
+        };
+        const start = position(low * (1 - SLACK));
+        let end = start;
+        while (end < domain.length && domain[end] <= high * (1 + SLACK)) {
+            end++;
+        }
+        return domain.slice(start, end);
     }
 
     /** Step 2: enumerate the adjustable numbers of the cone in dependency order. */
@@ -333,6 +459,9 @@ class Search {
             if (!this.withinLimit(i)) {
                 return;
             }
+            if (this.out[i] < this.lowest[i] || this.out[i] > this.highest[i]) {
+                return;
+            }
             if (target >= 0 && this.relativeError(target) > this.tolerance) {
                 return;
             }
@@ -340,12 +469,12 @@ class Search {
         };
 
         const node = this.model.nodes[i];
-        if (!isNumeric(node) || !this.free[i]) {
+        if (!(isNumeric(node) || node.type === 'pll') || !this.free[i]) {
             this.out[i] = this.calc(i);
             descend();
             return;
         }
-        for (const v of node.domain) {
+        for (const v of node.type === 'pll' ? node.domain : this.usable(i)) {
             this.values[i] = v;
             this.out[i] = this.calc(i);
             descend();
@@ -419,18 +548,45 @@ class Search {
         for (let t = 0; t < this.targets.length; t++) {
             error += this.relativeError(t);
         }
+        const newRates = this.cone.filter(
+            (i) => this.users.has(i) && this.values[i] !== this.currentValues[i],
+        );
+        const candidate: Candidate = {
+            selection: this.selection,
+            values: this.values,
+            error,
+            disturbed: newRates.reduce((sum, i) => sum + this.users.get(i)!, 0),
+            // the nodes outside may only add changes
+            changed: this.countChanges(),
+            sequence: this.sequence,
+            ...(newRates.length && {
+                route: this.cone
+                    .filter((i) => this.model.nodes[i].type === 'mux')
+                    .map((i) => `${i}:${this.selection[i]}`)
+                    .join(),
+            }),
+        };
         const best = this.best;
-        if (best.length >= this.keep && error > best[best.length - 1].error + 1e-15) {
+        const rival =
+            candidate.route === undefined
+                ? undefined
+                : best.find((b) => b.route === candidate.route);
+        const last = rival ?? (best.length >= this.keep ? best[best.length - 1] : undefined);
+        if (last && !isBetter(candidate, last)) {
             return;
         }
 
         const savedSelection = this.selection.slice();
         const savedValues = this.values.slice();
         if (this.fillRest(0)) {
+            if (rival) {
+                // one answer for every way: other rates of the same PLL are no real choice
+                best.splice(best.indexOf(rival), 1);
+            }
             this.insert({
+                ...candidate,
                 selection: this.selection.slice(),
                 values: this.values.slice(),
-                error,
                 changed: this.countChanges(),
                 sequence: this.sequence++,
             });
@@ -557,7 +713,7 @@ function parseRequest(chip: Chip, request: any): Options {
 }
 
 /** Which settings the search may change, and what they are now. */
-function currentSettings(model: Model, base: State, fixed: Set<string>) {
+function currentSettings(model: Model, base: State, now: EvalResult, fixed: Set<string>) {
     const free = model.nodes.map(() => false);
     const selection = model.nodes.map(() => 0);
     const values = model.nodes.map(() => 1);
@@ -572,8 +728,12 @@ function currentSettings(model: Model, base: State, fixed: Set<string>) {
             });
             free[i] = node.ins.length > 1 && !fixed.has(node.id);
         } else if (node.type === 'gate') {
-            // gates are never changed by the solver
+            // only switched on, if it is on the way to a target
             values[i] = v === true ? 1 : 0;
+            free[i] = !fixed.has(node.id);
+        } else if (node.type === 'pll') {
+            // not the setting: a PLL that is off may pass its input on
+            values[i] = now.freq[node.id] ?? 0;
         } else if (isNumeric(node)) {
             values[i] = typeof v === 'number' ? v : 1;
             free[i] = node.domain.length > 0 && !fixed.has(node.id);
@@ -582,22 +742,96 @@ function currentSettings(model: Model, base: State, fixed: Set<string>) {
     return { free, selection, values };
 }
 
+/** Clocks that run now and depend on `start` with the present selection. */
+function runningBehind(
+    model: Model,
+    selection: number[],
+    now: EvalResult,
+): (start: number) => number[] {
+    const next = model.nodes.map((): number[] => []);
+    model.nodes.forEach((node, i) => {
+        const input = node.type === 'mux' ? node.ins[selection[i]] : node.in;
+        if (input >= 0) {
+            next[input].push(i);
+        }
+    });
+    return (start) => {
+        const found = new Set<number>();
+        const stack = [...next[start]];
+        while (stack.length) {
+            const i = stack.pop()!;
+            if (!found.has(i) && now.freq[model.nodes[i].id] > 0) {
+                found.add(i);
+                stack.push(...next[i]);
+            }
+        }
+        return [...found];
+    };
+}
+
+/**
+ * Rates worth trying for a PLL: whole multiples of the targets, the ones close to its present
+ * rate first. The map tells what to ask for to get a rate.
+ */
+function pllRates(id: string, now: number, targets: Target[], plls: PllRates): Map<number, number> {
+    const rates = new Map<number, number>();
+    const range = plls.range(id);
+    if (!range) {
+        return rates;
+    }
+    const wanted = new Set<number>();
+    for (const { freq } of targets) {
+        const first = Math.max(1, Math.ceil(range.min / freq));
+        const last = Math.floor(range.max / freq);
+        const middle = Math.min(Math.max(Math.round(now / freq), first), last);
+        const most = Math.ceil(MAX_PLL_RATES / targets.length);
+        for (let n = 0, step = 0; step <= last - first && n < most; step++) {
+            for (const factor of new Set([middle - step, middle + step])) {
+                if (factor >= first && factor <= last) {
+                    wanted.add(Math.round(freq * factor));
+                    n++;
+                }
+            }
+        }
+    }
+    for (const hz of wanted) {
+        const real = plls.round(id, hz);
+        if (real !== undefined && real > 0 && !rates.has(real)) {
+            rates.set(real, hz);
+        }
+    }
+    return rates;
+}
+
+/** The limits of the chip description; every rate inside is possible. */
+function describedRates(chip: Chip): PllRates {
+    const byId = new Map(chip.nodes.map((n) => [n.id, n]));
+    return {
+        range: (id) => {
+            const [min, max] = byId.get(id)?.range ?? [0, 0];
+            return max > 0 ? { min: Math.max(min, 1), max } : undefined;
+        },
+        round: (_, hz) => hz,
+    };
+}
+
 /**
  * `verify(state)` evaluates a complete state; a candidate it reports an error for is dropped.
+ *
+ * PLLs are left alone if there is an exact answer without them, because other clocks depend on
+ * them. Otherwise the answers with another PLL rate come together with the closest one without.
  */
 export function solve(
     chip: Chip,
     request: unknown,
-    verify?: (state: State) => EvalResult,
+    verify: (state: State) => EvalResult = (state) => evaluate(chip, state),
+    plls: PllRates = describedRates(chip),
 ): SolveResult {
     const { base, targets, fixed, maxSolutions, maxError, model } = parseRequest(chip, request);
-    const { free, selection, values } = currentSettings(model, base, fixed);
-
-    // Widen the error bound step by step: an exact answer if there is one, else the closest.
-    const tolerances = [1e-9, 1e-6, 1e-4, 1e-3, 1e-2, 5e-2, 1e-1, 2.5e-1, 5e-1, 1].filter(
-        (t) => t < maxError,
-    );
-    tolerances.push(maxError);
+    const now = verify(base);
+    const { free, selection, values } = currentSettings(model, base, now, fixed);
+    /** pll: what to ask for to get a rate. */
+    const requests = new Map<number, Map<number, number>>();
 
     /**
      * Turn a candidate into a solution, or null if the evaluator rejects it or gets another rate
@@ -608,22 +842,31 @@ export function solve(
         const changes: Solution['changes'] = [];
 
         model.nodes.forEach((node, i) => {
-            if (!free[i]) {
-                return;
-            }
-            const from: Value | null = base[node.id] ?? null;
-            const to: Value =
-                node.type === 'mux'
-                    ? model.nodes[node.ins[candidate.selection[i]]].id
-                    : candidate.values[i];
-            state[node.id] = to;
-            if (from !== to) {
-                changes.push({ id: node.id, from, to });
+            const value = candidate.values[i];
+            const set = (to: Value): void => {
+                const from: Value | null = base[node.id] ?? null;
+                state[node.id] = to;
+                if (from !== to) {
+                    changes.push({ id: node.id, from, to });
+                }
+            };
+            if (node.type === 'pll') {
+                if (value !== values[i]) {
+                    set(requests.get(i)?.get(value) ?? value);
+                }
+            } else if (free[i]) {
+                if (node.type === 'mux') {
+                    set(model.nodes[node.ins[candidate.selection[i]]].id);
+                } else if (node.type === 'gate') {
+                    set(value === 1);
+                } else {
+                    set(value);
+                }
             }
         });
 
         // Final check with the real evaluator: never offer a setting it would flag.
-        const result = verify ? verify(state) : evaluate(chip, state);
+        const result = verify(state);
         if (result.errors.length || result.fatal) {
             return null;
         }
@@ -642,39 +885,99 @@ export function solve(
         ) {
             return null;
         }
-        return { state, freq: result.freq, changes, targets: reached, error };
+
+        const onTheWay = new Set<number>();
+        for (const target of targets) {
+            for (let i = target.node; i >= 0 && !onTheWay.has(i);) {
+                onTheWay.add(i);
+                const node = model.nodes[i];
+                i = node.type === 'mux' ? node.ins[candidate.selection[i]] : node.in;
+            }
+        }
+        const affected = model.nodes
+            .filter(({ id }, i) => {
+                const before = now.freq[id];
+                return !onTheWay.has(i) && before > 0 && Math.abs(result.freq[id] - before) > 1;
+            })
+            .map(({ id }) => id);
+        return { state, freq: result.freq, changes, affected, targets: reached, error };
     };
 
-    const search = new Search(model, free, selection, values, targets, maxSolutions + 5);
-    const out: SolveResult = { solutions: [], exact: false, tolerance: null, truncated: false };
-
-    for (const tolerance of tolerances) {
-        search.run(tolerance);
-        if (search.truncated) {
-            out.truncated = true;
-        }
-
-        const solutions: Solution[] = [];
-        for (const candidate of search.best) {
-            const solution = toSolution(candidate, tolerance);
-            if (!solution) {
-                continue;
-            }
-            solutions.push(solution);
-            if (solutions.length >= maxSolutions) {
-                break;
-            }
-        }
-
-        if (solutions.length) {
-            out.solutions = solutions;
-            out.tolerance = tolerance;
-            out.exact = solutions[0].error < 1e-9;
-            break;
-        }
-        if (search.truncated) {
-            break;
-        }
+    interface Found {
+        solutions: Solution[];
+        tolerance: number | null;
+        truncated: boolean;
     }
-    return out;
+    /** Widen the error bound step by step: an exact answer if there is one, else the closest. */
+    const find = (
+        mayChange: boolean[],
+        dependents: Map<number, number[]>,
+        widest: number,
+        wanted: (candidate: Candidate) => boolean,
+    ): Found => {
+        const tolerances = [1e-9, 1e-6, 1e-4, 1e-3, 1e-2, 5e-2, 1e-1, 2.5e-1, 5e-1, 1].filter(
+            (t) => t < widest,
+        );
+        const keep = maxSolutions + 5;
+        const search = new Search(model, mayChange, selection, values, targets, keep, dependents);
+        let truncated = false;
+        for (const tolerance of [...tolerances, widest]) {
+            search.run(tolerance);
+            truncated ||= search.truncated;
+            const solutions: Solution[] = [];
+            for (const candidate of search.best.filter(wanted)) {
+                const solution =
+                    solutions.length < maxSolutions ? toSolution(candidate, tolerance) : null;
+                if (solution) {
+                    solutions.push(solution);
+                }
+            }
+            if (solutions.length) {
+                // equally close: the one that takes the fewest other clocks along first
+                solutions.sort((a, b) =>
+                    Math.abs(a.error - b.error) > 1e-12
+                        ? a.error - b.error
+                        : a.affected.length - b.affected.length ||
+                          a.changes.length - b.changes.length,
+                );
+                return { solutions, tolerance, truncated };
+            }
+        }
+        return { solutions: [], tolerance: null, truncated };
+    };
+
+    const isExact = (s?: Solution): boolean => s !== undefined && s.error < 1e-9;
+    const alone = find(free, new Map(), maxError, () => true);
+    let { solutions, tolerance } = alone;
+    let { truncated } = alone;
+
+    if (!isExact(solutions[0])) {
+        const behind = runningBehind(model, selection, now);
+        const mayChange = free.slice();
+        const dependents = new Map<number, number[]>();
+        model.nodes.forEach((node, i) => {
+            if (node.type !== 'pll' || fixed.has(node.id)) {
+                return;
+            }
+            const rates = pllRates(node.id, values[i], targets, plls);
+            if (rates.size) {
+                requests.set(i, rates);
+                node.domain = [...new Set([values[i], ...rates.keys()])];
+                mayChange[i] = true;
+                dependents.set(i, behind(i));
+            }
+        });
+        const other = find(mayChange, dependents, maxError, (c) => c.route !== undefined);
+        const closest = solutions[0]?.error ?? Infinity;
+        const better = other.solutions.filter((s) => s.error < closest);
+        if (better.length) {
+            // keep the closest one that leaves the PLLs alone, if it is close at all
+            const mild = solutions.filter((s) => s.error <= NEAR).slice(0, 1);
+            const room = Math.max(1, maxSolutions - mild.length);
+            solutions = [...better.slice(0, room), ...mild].slice(0, maxSolutions);
+            tolerance = other.tolerance;
+        }
+        truncated ||= other.truncated;
+    }
+    return { solutions, exact: isExact(solutions[0]), tolerance, truncated };
 }

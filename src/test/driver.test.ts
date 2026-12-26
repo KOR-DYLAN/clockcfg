@@ -22,10 +22,11 @@ import {
     DriverSession,
     DriverStore,
     evaluateWithDriver,
+    pllRatesOf,
 } from '../lib/driver';
 import { exportMemory, importMemory } from '../lib/memory-image';
 import type { Word } from '../shared/types';
-import { BadRequest } from '../lib/solver';
+import { BadRequest, solve } from '../lib/solver';
 import { registerSequence } from '../lib/register-sequence';
 import { pllSettings } from '../shared/pll-params';
 import type { PllInfo, PllParams, State } from '../shared/types';
@@ -317,3 +318,28 @@ for (const name of listClkSimTargets()) {
         }
     });
 }
+
+test('Solve sets a PLL of an installed library to another rate', () => {
+    for (const name of listClkSimTargets(libDir)) {
+        if (!fs.existsSync(path.join(chipsDir, name))) {
+            continue;
+        }
+        const chip = loadChip(chipsDir, name);
+        const session = open(name);
+        const plls = pllRatesOf(chip, session);
+        const verify = (state: State) => evaluateWithDriver(chip, session, state);
+        const now = verify(defaultState(chip)).freq;
+        const pll = chip.nodes.find((n) => {
+            const range = n.type === 'pll' && now[n.id] > 0 ? plls.range(n.id) : undefined;
+            return range && range.min <= now[n.id] / 2;
+        });
+        if (!pll) {
+            continue;
+        }
+        const freq = Math.round(now[pll.id] / 2);
+        const r = solve(chip, { targets: [{ node: pll.id, freq }] }, verify, plls);
+        assert.ok(r.solutions.length, `${name}: no answer`);
+        assert.equal(verify(r.solutions[0].state).errors.length, 0);
+        assert.ok(Math.abs(r.solutions[0].freq[pll.id] - freq) <= freq * 0.05);
+    }
+});

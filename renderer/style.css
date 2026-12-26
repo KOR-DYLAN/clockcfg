@@ -1271,6 +1271,9 @@ tr[aria-expanded='false'] .twisty::before {
     margin-top: 3px;
     overflow-wrap: anywhere;
 }
+.res .side {
+    color: var(--fg);
+}
 .res .rl b {
     color: var(--fg);
     font-weight: 600;

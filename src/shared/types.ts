@@ -335,6 +335,8 @@ export interface Solution {
     state: State;
     freq: Record<string, number>;
     changes: Change[];
+    /** Running clocks besides the targets and their inputs that get another rate. */
+    affected: string[];
     targets: TargetResult[];
     error: number;
 }

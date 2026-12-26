@@ -44,7 +44,7 @@ import {
     ClkSimStore,
     DEFAULT_CLK_SIM_ADDON,
 } from './clk-sim';
-import { BadRequest } from './solver';
+import { BadRequest, type PllRates } from './solver';
 
 export { DEFAULT_CLK_SIM_ADDON as DEFAULT_ADDON };
 
@@ -884,6 +884,22 @@ export function driverPll(
         const now = session.getPll(hw)?.fields ?? [];
         return { ok: true, rate, params: Object.fromEntries(now.map((f) => [f.name, f.value])) };
     });
+}
+
+/** What the PLLs can do, for the solver. */
+export function pllRatesOf(chip: Chip, session: DriverSession): PllRates {
+    const limits = session.limits(chip);
+    const byId = new Map(chip.nodes.map((n) => [n.id, n]));
+    return {
+        range: (id) => {
+            const { min = 1, max } = limits[id] ?? {};
+            return max === undefined ? undefined : { min, max };
+        },
+        round: (id, hz) => {
+            const [status, real] = session.determineRate(hwOf(byId.get(id)!), hz);
+            return status === CLK_SIM_OK ? real : undefined;
+        },
+    };
 }
 
 export interface DriverRate {
