@@ -156,8 +156,11 @@ export function pllEditor(node: ClockNode, group: PllField['group']): Editor {
     const element = html('span', 'ratio');
     let inputs = new Map<string, HTMLInputElement>();
     let draft: PllParams = {};
-    const isOff = (): boolean => !(Number(app.state[node.id]) > 0);
     const info = (): PllInfo | undefined => app.result?.pll?.[node.id];
+    // off, or without a ratio because its rate was refused
+    const isOff = (): boolean =>
+        !(Number(app.state[node.id]) > 0) ||
+        !info()?.fields.some((f) => f.group === 'ratio' && f.value !== 0);
 
     const send = async (
         label: string,
@@ -285,6 +288,11 @@ export function pllEditor(node: ClockNode, group: PllField['group']): Editor {
         if (spread) {
             values.set('freq', spread.freq / SPREAD_UNITS.freq.scale);
             values.set('depth', spread.depth / SPREAD_UNITS.depth.scale);
+        }
+        if (group === 'spread' && !spread) {
+            inputs = new Map();
+            element.replaceChildren('while the PLL runs');
+            return;
         }
         if ([...values.keys()].sort().join() !== [...inputs.keys()].sort().join()) {
             build(shown, !!spread);
