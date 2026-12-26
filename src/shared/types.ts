@@ -205,6 +205,8 @@ export interface PllSpread {
 
 export interface PllInfo {
     fields: PllField[];
+    /** Output rate from the input `fin` and the ratio fields, e.g. `fin * m / (p * 2^s)`. */
+    formula?: string;
     /** Set if the PLL can modulate its clock. */
     spread?: PllSpread & { on: boolean };
 }

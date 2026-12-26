@@ -163,6 +163,7 @@ interface ClkSimAddon {
     getRateRange(handle: unknown, nodeId: number): ClkSimResult<ClkSimRateRange>;
     getParams(handle: unknown, nodeId: number): ClkSimResult<ClkSimParam[]>;
     setParams(handle: unknown, nodeId: number, values: number[]): ClkSimResult<null>;
+    getRateFormula(handle: unknown, nodeId: number): string;
     getSpread(handle: unknown, nodeId: number): ClkSimResult<ClkSimSpread>;
     setSpread(handle: unknown, nodeId: number, freq: number, depth: number): ClkSimResult<null>;
     getSettleTime(handle: unknown, nodeId: number): ClkSimResult<number>;
@@ -376,6 +377,11 @@ export class ClkSimSession {
         }
         const values = params.map((p) => changes[p.name] ?? p.value);
         return this.addon.setParams(this.handle, nodeId, values)[0];
+    }
+
+    /** How the parameters make the rate, see clk_sim.h; empty if not known. */
+    getRateFormula(nodeId: number): string {
+        return this.addon.getRateFormula(this.handle, nodeId);
     }
 
     getSpread(nodeId: number) {
