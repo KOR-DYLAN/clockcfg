@@ -23,6 +23,8 @@ import {
     DriverStore,
     evaluateWithDriver,
 } from '../lib/driver';
+import { exportMemory, importMemory } from '../lib/memory-image';
+import type { Word } from '../shared/types';
 import { BadRequest } from '../lib/solver';
 import { registerSequence } from '../lib/register-sequence';
 import { pllSettings } from '../shared/pll-params';
@@ -170,6 +172,46 @@ for (const name of listClkSimTargets()) {
                 id,
             );
         }
+    });
+
+    test(`${name}: settings survive an export to memory and the import`, () => {
+        const chip = loadChip(chipsDir, name);
+        const session = open(name);
+        const st = defaultState(chip);
+        // other settings: every PLL at another rate or off, gates toggled, dividers changed
+        const wanted = { ...st };
+        chip.nodes.forEach((n, i) => {
+            if (n.type === 'gate' && i % 3 === 0) {
+                wanted[n.id] = !st[n.id];
+            } else if (n.type === 'divider' && n.range && i % 2) {
+                wanted[n.id] = n.range[0] + (i % (n.range[1] - n.range[0] + 1));
+            } else if (n.type === 'pll' && Number(st[n.id]) > 0 && !n.summary_rate) {
+                wanted[n.id] = i % 4 ? 1.2e9 : 0;
+            }
+        });
+        const image = exportMemory(chip, session, wanted);
+        for (const [path] of image.map.paths.entries()) {
+            const words = image.registers.flatMap((registers, block) =>
+                registers.map(([offset, value]): Word => [
+                    image.map.blocks[block].bases[path] + offset,
+                    value,
+                ]),
+            );
+            const loaded = importMemory(chip, session, st, [...words, [0, 1]], path);
+            assert.deepEqual([loaded.ok, loaded.ignored, loaded.notes], [true, 1, []]);
+            const again = exportMemory(chip, session, loaded.state);
+            assert.deepEqual(again.registers, image.registers);
+            assert.deepEqual(
+                evaluateWithDriver(chip, session, loaded.state).freq,
+                evaluateWithDriver(chip, session, wanted).freq,
+            );
+        }
+        // nothing changes with the present registers, or without any
+        const same = exportMemory(chip, session, st);
+        const [offset, value] = same.registers[0][0];
+        const word: Word = [same.map.blocks[0].bases[0] + offset, value];
+        assert.deepEqual(importMemory(chip, session, st, [word]).changes, []);
+        assert.equal(importMemory(chip, session, st, [[0, 1]]).ok, false);
     });
 
     test(`${name}: known clock limits are the rates the library takes`, () => {

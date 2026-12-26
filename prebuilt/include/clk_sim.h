@@ -228,6 +228,10 @@ typedef struct clk_sim_api {
      * parentheses. NULL if not known. A static string owned by the library, known after init().
      */
     const char *(*get_rate_formula)(uint32_t node_id);
+
+    /* Address of an SFR block as the bus master of a MMIO path sees it, and one of its registers. */
+    int32_t (*get_sfr_base)(uint32_t block_id, uint32_t path_id, uint64_t *out_base);
+    int32_t (*read_sfr)(uint32_t block_id, uint32_t offset, uint32_t *out_value);
 } clk_sim_api_t;
 
 /* Entry point function pointer type: symbol is "clk_sim_<target_lower>_get_api". */

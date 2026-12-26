@@ -242,6 +242,46 @@ export interface RegisterStep {
     wait?: number;
 }
 
+/** One block of clock registers. */
+export interface MemoryBlock {
+    name: string;
+    title: string;
+    /** Bytes. */
+    size: number;
+    /** Address in each address map. */
+    bases: number[];
+}
+
+export interface MemoryMap {
+    /** Names of the address maps. */
+    paths: string[];
+    blocks: MemoryBlock[];
+}
+
+/** A 32 bit word: address (or offset in a block) and value. */
+export type Word = [address: number, value: number];
+
+export interface MemoryExport {
+    map: MemoryMap;
+    /** For every block of the map its registers, by offset. All other words are 0. */
+    registers: Word[][];
+    notes: string[];
+}
+
+export interface MemoryImport {
+    ok: boolean;
+    error?: string;
+    /** Index of the address map the addresses belong to. */
+    path: number;
+    /** Words inside the clock registers, by block, and the ones elsewhere. */
+    used: { block: string; words: number; size: number }[];
+    ignored: number;
+    /** The settings after the import. */
+    state: State;
+    changes: Change[];
+    notes: string[];
+}
+
 export interface RegisterSequence {
     ok: boolean;
     clock: string;

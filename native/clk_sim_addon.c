@@ -760,6 +760,40 @@ static napi_value get_sfr_size(napi_env env, napi_callback_info info) {
     return result(env, rc, v);
 }
 
+static napi_value get_sfr_base(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3], v;
+    const clk_sim_api_t *api;
+    uint64_t base = 0;
+    int32_t rc;
+    napi_get_cb_info(env, info, &argc, argv, 0, 0);
+    api = argc >= 3 ? get_api(env, argv[0]) : 0;
+    if (!api) {
+        THROW(env, "bad call");
+    }
+    NEED(api, get_sfr_base);
+    rc = api->get_sfr_base(get_u32(env, argv[1]), get_u32(env, argv[2]), &base);
+    napi_create_double(env, (double)base, &v);
+    return result(env, rc, v);
+}
+
+static napi_value read_sfr(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3], v;
+    const clk_sim_api_t *api;
+    uint32_t value = 0;
+    int32_t rc;
+    napi_get_cb_info(env, info, &argc, argv, 0, 0);
+    api = argc >= 3 ? get_api(env, argv[0]) : 0;
+    if (!api) {
+        THROW(env, "bad call");
+    }
+    NEED(api, read_sfr);
+    rc = api->read_sfr(get_u32(env, argv[1]), get_u32(env, argv[2]), &value);
+    napi_create_uint32(env, value, &v);
+    return result(env, rc, v);
+}
+
 static napi_value write_sfr(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value argv[4];
@@ -899,6 +933,8 @@ static napi_value init(napi_env env, napi_value exports) {
                {"getSfrBlockInfo", get_sfr_block_info},
                {"getMmioPathInfo", get_mmio_path_info},
                {"getSfrSize", get_sfr_size},
+               {"getSfrBase", get_sfr_base},
+               {"readSfr", read_sfr},
                {"writeSfr", write_sfr},
                {"setupClock", setup_clock},
                {"setupSourceThenLeaf", setup_source_then_leaf},

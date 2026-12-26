@@ -30,6 +30,7 @@
 | enable | `set_enable`, `get_enable` | PLL 켜기/끄기, gate |
 | mux | `set_parent`, `get_parent` | 입력 선택 |
 | 레지스터 순서 | `dump_node_regs`, `format_reg_detail`, `get_mmio_path_info` | `POST sequence` |
+| 메모리 이미지 | `get_sfr_block_info`, `get_sfr_size`, `get_sfr_base`, `read_sfr`, `write_sfr` | 덤프 읽기와 내보내기 (`GET memory-map`, `POST memory-export`, `POST memory-import`) |
 | 매개변수 | `get_num_params`, `get_param_info`, `get_param_range`, `get_params`, `set_params` | PLL 비율과 확산 스펙트럼 표시, `POST pll`, 저장된 값 적용, preset |
 | 확산 스펙트럼 | `get_spread`, `set_spread` | 변조 주파수(Hz)와 깊이(ppm)로 읽고 쓰기 |
 | 계산식 | `get_rate_formula` | 상세 패널의 PLL 주파수 계산식 |
@@ -94,6 +95,15 @@
 그 뒤 설정을 다시 읽어(`readBack`) 요청과 비교하고, 모든 노드에 `get_rate`를 부른 뒤 같은 결과 조립 코드(`evaluateFromRates`)를 통과시킵니다. 따라서 오류, 레지스터 표시는 내장 평가기 모드와 동일합니다.
 
 **오류는 원인만**: 설정 하나가 거부되면 그 뒤의 클럭도 모두 실패합니다. 이런 결과 오류(`get_rate` 실패, 돌지 않는 입력의 `set_parent` 거부)는 앞쪽 노드에 원인 오류가 있으면 빼고 원인만 남깁니다(`causes`). 거부된 주파수는 `get_rate_range`의 범위와 함께 설명하고, 범위를 모르면 `status_string`을 이유로 씁니다(`src/lib/problems.ts`).
+
+## 메모리 이미지
+
+`src/lib/memory-image.ts`가 설정과 레지스터 값을 서로 바꿉니다.
+
+- **내보내기**: 설정을 적용한 뒤 블록을 읽습니다. 클럭 설정이 들어 있는 레지스터(값이 0이어도)와 0이 아닌 워드만 돌려줍니다.
+- **읽기**: 현재 설정을 적용하고, 받은 워드를 그 위에 쓴 뒤 설정을 되읽습니다(`readSettings`). 받지 않은 레지스터의 설정은 그대로입니다. 외부 클럭의 주파수처럼 레지스터에 없는 설정도 그대로입니다.
+- **확인**: 되읽은 설정을 다시 적용해 모든 클럭의 주파수를 덤프의 레지스터로 계산한 것과 비교하고, 다르면 `notes`로 알립니다. 라이브러리가 설정할 수 없는 조합이 덤프에 있는 경우입니다.
+- 입력이 주파수로만 구분되는 mux가 있어, 되읽는 동안 시뮬레이터의 PLL을 모두 켜고 바로 뒤의 분주비를 2로 둡니다.
 
 ## 칩 정의 생성 (chipgen)
 
