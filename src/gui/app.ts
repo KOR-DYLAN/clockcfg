@@ -356,6 +356,15 @@ export async function withApp(options: Options, body: (app: App) => Promise<void
     }
 }
 
+/** Files go to `window.saved` instead of the dialog of the system. */
+export async function catchFiles(app: App): Promise<void> {
+    await app.evaluate(`void (HTMLAnchorElement.prototype.click = async function () {
+        window.saved = { name: this.download, text: await (await fetchBlob(this.href)).text() };
+    })`);
+    await app.evaluate(`void (window.blobs = new Map(), window.fetchBlob = (u) => blobs.get(u),
+        URL.createObjectURL = (b) => (blobs.set('blob:1', b), 'blob:1'))`);
+}
+
 /** A test with an application of its own. */
 export function guiTest(
     name: string,

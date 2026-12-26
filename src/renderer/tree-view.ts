@@ -6,18 +6,21 @@
 import {
     clockTree,
     hasChildren,
+    STATUS_TEXT,
     treeText,
     treeView,
     type TreeLine,
     type TreeStatus,
 } from '../shared/clock-tree.js';
+import { clockList } from '../shared/clock-list.js';
+import { fileNamePart, toCsv } from '../shared/csv.js';
 import type { ClockNode } from '../shared/types';
 import { commitValue } from './controller.js';
 import { select } from './detail.js';
 import { showSheet } from './diagram.js';
-import { button, byId, html, setStatus } from './dom.js';
+import { button, byId, html, saveFile, setStatus } from './dom.js';
 import { formatClock, formatHz } from './format.js';
-import { app, bypassNote, chip, nodeById, sheetOf } from './store.js';
+import { app, bypassNote, chip, limitOf, nodeById, sheetOf } from './store.js';
 import { initRowDrag } from './tree-drag.js';
 import {
     inputSelect,
@@ -28,11 +31,11 @@ import {
     type Editor,
 } from './widgets.js';
 
-const STATUS: Record<TreeStatus, { text: string; title: string }> = {
-    on: { text: 'on', title: 'Running' },
-    off: { text: 'off', title: 'Switched off, or a source without a frequency' },
-    'no-input': { text: 'no input', title: 'Enabled, but the clock it runs from is not running' },
-    'pll-off': { text: 'PLL off', title: 'The PLL is off; the simulator still reports this rate' },
+const STATUS_TITLE: Record<TreeStatus, string> = {
+    on: 'Running',
+    off: 'Switched off, or a source without a frequency',
+    'no-input': 'Enabled, but the clock it runs from is not running',
+    'pll-off': 'The PLL is off; the simulator still reports this rate',
 };
 
 const COLUMNS: [text: string, className: string, title: string][] = [
@@ -148,10 +151,9 @@ function buildRow(line: TreeLine): Row {
         const isSet = !now.hz && now.setHz ? `(${formatHz(now.setHz)})` : '';
         setText(rateSet, isSet || bypassNote(switched));
         setText(sourceText, now.source ?? '');
-        const status = STATUS[now.status];
         mark.className = 'tstate ' + now.status;
-        setText(mark, status.text);
-        mark.title = status.title;
+        setText(mark, STATUS_TEXT[now.status]);
+        mark.title = STATUS_TITLE[now.status];
         element.classList.toggle('off', !now.hz);
         editors.forEach((e) => e.sync());
     };
@@ -422,6 +424,15 @@ function copyText(copy: HTMLButtonElement): void {
         .catch((e: Error) => setStatus('copy failed: ' + e.message, true));
 }
 
+function saveCsv(): void {
+    if (!app.result) {
+        return;
+    }
+    const rows = clockList(chip().nodes, app.state, app.result, limitOf);
+    const name = [app.chipName, app.project ?? '', 'clocks'].map(fileNamePart).filter(Boolean);
+    saveFile(`${name.join('_')}.csv`, toCsv(rows));
+}
+
 export function initTree(): void {
     byId('treeBtn').onclick = () => setView('tree');
     byId('diagramBtn').onclick = () => setView('diagram');
@@ -448,10 +459,13 @@ export function initTree(): void {
     };
     const copy = button('Copy text', () => copyText(copy));
     copy.title = 'Copy the rows shown as text';
+    const save = button('Save CSV', saveCsv);
+    save.title = 'All clocks as a file for a spreadsheet, also the ones not shown';
     byId('treeTools').append(
         button('Expand all', () => setAll(true)),
         button('Collapse all', () => setAll(false)),
         copy,
+        save,
     );
 
     const list = byId('treeList');

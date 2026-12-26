@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, test } from 'node:test';
-import { type App, guiTest, temporaryData, withApp } from './app';
+import { type App, catchFiles, guiTest, temporaryData, withApp } from './app';
 
 const selected = (app: App): Promise<string | null> => app.evaluate('t.app.selected');
 const focus = (app: App): Promise<string> =>
@@ -227,6 +227,16 @@ describe('diagram', { concurrency: 3 }, () => {
         assert.equal(await focus(app), 'treeFilter');
         await app.type('tim2');
         await app.until(`document.querySelector('#treeCount').textContent.startsWith('1')`);
+        // the file has all clocks, not only the ones shown
+        await catchFiles(app);
+        await app.press('Save CSV', '#treeTools');
+        await app.until('window.saved');
+        const { name, text } = await app.evaluate<{ name: string; text: string }>('window.saved');
+        assert.equal(name, 'model-chip_clocks.csv');
+        const rows = text.trim().split('\r\n');
+        assert.equal(rows.length - 1, await app.evaluate(`t.app.chip.nodes.length`));
+        assert.ok(rows.includes('HCLK,6,SYSCLK,on,168000000,168000000,1,,,,168000000,'), text);
+
         await app.click('#diagramBtn');
         assert.equal(await app.evaluate(`t.app.view`), 'diagram');
     });

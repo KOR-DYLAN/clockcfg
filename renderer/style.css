@@ -1191,6 +1191,7 @@ header.tight #projName {
     display: none;
 }
 .treebar {
+    flex-wrap: wrap;
     display: flex;
     gap: 10px;
     align-items: center;
@@ -1199,7 +1200,11 @@ header.tight #projName {
 #treeFilter {
     width: 280px;
 }
+#treeTools button {
+    white-space: nowrap;
+}
 #treeCount {
+    white-space: nowrap;
     flex: 1;
     color: var(--mute);
 }
