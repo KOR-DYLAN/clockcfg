@@ -502,7 +502,7 @@ export function listChips(root: string): string[] {
         .filter((e) => e.isDirectory() && validName(e.name))
         .filter((e) => isFile(path.join(root, e.name, 'chip.yaml')))
         .map((e) => e.name)
-        .sort();
+        .sort((a, b) => a.localeCompare(b));
 }
 
 /** Cache around loadChip(): a chip is read again when any of its files changes. */

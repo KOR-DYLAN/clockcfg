@@ -1,4 +1,4 @@
-// Main process, preload, worker, backend and tests (CommonJS, run by Node).
+// Main process, preload, worker, backend, tools and tests (CommonJS, run by Node).
 {
     "extends": "./tsconfig.base.json",
     "compilerOptions": {
@@ -7,5 +7,5 @@
         "types": ["node"],
         "outDir": "dist/node"
     },
-    "include": ["src/shared", "src/lib", "src/main", "src/test"]
+    "include": ["src/shared", "src/lib", "src/main", "src/tools", "src/test"]
 }
