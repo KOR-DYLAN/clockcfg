@@ -1,15 +1,22 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /*
- * clk_sim.h - Public C ABI for the Clk simulator shared library.
+ * clk_sim.h - C ABI of the clock simulator libraries.
  *
- * Each chipset is built as its own shared library:
+ * Each chipset is a shared library of its own:
  *   Linux:   libclk_sim_<target>.so
  *   Windows: clk_sim_<target>.dll
  *
- * Every library exports one entry point named after its chipset:
+ * with one entry point named after it:
  *   CLK_SIM_EXPORT const clk_sim_api_t *clk_sim_<target>_get_api(void);
  *
- * This header is plain C99 and exposes no Clk-internal types.
+ * Nothing in this header depends on a chipset. What a clock is made of is asked from the library:
+ * get_node_info() tells which controls a node has, get_param_info() the names of its own settings
+ * (such as the ratio of a PLL), status_string() the meaning of a status. A new chipset, or a new
+ * kind of PLL, needs a new library and no new header.
+ *
+ * Compatibility: functions are only ever appended to clk_sim_api_t and structs never change, so
+ * CLK_SIM_ABI_VERSION stays the same; struct_size tells which functions a library has. A function
+ * may also be NULL. This header is plain C99.
  */
 
 #ifndef CLK_SIM_H
@@ -30,7 +37,7 @@ extern "C" {
 #define CLK_SIM_EXPORT
 #endif
 
-#define CLK_SIM_ABI_VERSION         (1u)
+#define CLK_SIM_ABI_VERSION         (2u)
 
 /* Rate flags for determine_rate / set_rate / parent_to_rate_flags. */
 #define CLK_SIM_RATE_F_AUTO         (0u)
@@ -42,41 +49,32 @@ extern "C" {
 /* Special node id for "no parent" or invalid node. */
 #define CLK_SIM_NO_NODE             (0xFFFFFFFFu)
 
+/*
+ * Status of a call. A library may return other negative values for problems of its own;
+ * status_string() names them all.
+ */
 typedef enum clk_sim_status {
     CLK_SIM_OK = 0,
     CLK_SIM_ERR = -1,
-    CLK_SIM_INVAL = -2,
-    CLK_SIM_RANGE = -3,
-    CLK_SIM_NODE = -4,
-    CLK_SIM_PARENT = -5,
-    CLK_SIM_NOMATCH = -6,
-    CLK_SIM_MMIO = -7,
-    CLK_SIM_TIMEOUT = -8,
-    CLK_SIM_PLL_RANGE = -9,
-    CLK_SIM_PLL_RATE = -10,
-    CLK_SIM_PLL_SPREAD = -11,
-    CLK_SIM_PLL_LOCK = -12,
-    CLK_SIM_INTERNAL = -13,
-    CLK_SIM_NOTSUP = -14,
-    CLK_SIM_MMIO_READBACK = -15
+    CLK_SIM_INVAL = -2,         /* bad argument */
+    CLK_SIM_RANGE = -3,         /* value out of range */
+    CLK_SIM_NODE = -4,          /* no such node, or the node does not have this control */
+    CLK_SIM_PARENT = -5,        /* not possible with this input */
+    CLK_SIM_NOTSUP = -14        /* not supported by the library */
 } clk_sim_status_t;
 
-typedef enum clk_sim_node_kind {
-    CLK_SIM_KIND_FIXED = 0,
-    CLK_SIM_KIND_EXTERNAL,
-    CLK_SIM_KIND_PLL,
-    CLK_SIM_KIND_MUX,
-    CLK_SIM_KIND_DIV,
-    CLK_SIM_KIND_GATE,
-    CLK_SIM_KIND_OTHER
-} clk_sim_node_kind_t;
+/*
+ * Controls of a node (clk_sim_node_info_t.caps). A node may have several; its clock then passes
+ * the selected input, the divider and the gate, in this order. A node without any control and
+ * without inputs is a fixed source, one with an input passes it on.
+ */
+#define CLK_SIM_CAP_RATE            (1u << 0)   /* makes its rate itself: set_rate() (may be refused) */
+#define CLK_SIM_CAP_PARENT          (1u << 1)   /* selects its input: set_parent(), mux_*_value() */
+#define CLK_SIM_CAP_DIV             (1u << 2)   /* divides: div_*_value(), by value + 1 */
+#define CLK_SIM_CAP_ENABLE          (1u << 3)   /* can be switched off: set_enable() */
 
-typedef enum clk_sim_pll_format {
-    CLK_SIM_PLL_NONE = 0,
-    CLK_SIM_PLL_TYPE_A,
-    CLK_SIM_PLL_TYPE_B,
-    CLK_SIM_PLL_TYPE_C
-} clk_sim_pll_format_t;
+/* Flags of a parameter (clk_sim_param_info_t.flags). */
+#define CLK_SIM_PARAM_F_RATIO       (1u << 0)   /* takes part in the ratio of output to input */
 
 typedef struct clk_sim_version {
     uint16_t vendor_id;
@@ -88,10 +86,9 @@ typedef struct clk_sim_version {
 
 typedef struct clk_sim_node_info {
     const char *name;           /* static string owned by the library */
-    uint32_t    kind;           /* clk_sim_node_kind_t */
+    uint32_t    caps;           /* CLK_SIM_CAP_*, known after init() */
     uint32_t    block_id;
     uint32_t    num_parents;
-    uint32_t    pll_format;     /* clk_sim_pll_format_t */
     uint8_t     is_reserved;    /* 1 if reserved, 0 otherwise */
 } clk_sim_node_info_t;
 
@@ -106,49 +103,11 @@ typedef struct clk_sim_mmio_path_info {
     const char *alias;          /* NULL if none */
 } clk_sim_mmio_path_info_t;
 
-typedef struct clk_sim_pll_a_config {
-    int64_t mult;
-    int64_t indiv;
-    int64_t outshift;
-    uint8_t bypass;
-    uint8_t select;
-} clk_sim_pll_a_config_t;
-
-typedef struct clk_sim_pll_b_config {
-    int64_t mult;
-    int64_t indiv;
-    int64_t outshift;
-    int64_t fine;
-    uint8_t bypass;
-    uint8_t select;
-    uint8_t spread_en;
-    uint8_t spread_mode;
-    uint8_t spread_freq;
-    uint8_t spread_rate;
-} clk_sim_pll_b_config_t;
-
-typedef struct clk_sim_pll_c_config {
-    int64_t mult;
-    int64_t indiv;
-    int64_t outdiv1;
-    int64_t outdiv2;
-    int64_t frac;
-    uint8_t bypass;
-    uint8_t select;
-    uint8_t spread_en;
-    uint8_t spread_mode;
-    uint8_t spread_freq;
-    uint8_t spread_rate;
-} clk_sim_pll_c_config_t;
-
-typedef struct clk_sim_pll_config {
-    uint32_t format;            /* clk_sim_pll_format_t */
-    union {
-        clk_sim_pll_a_config_t type_a;
-        clk_sim_pll_b_config_t type_b;
-        clk_sim_pll_c_config_t type_c;
-    } u;
-} clk_sim_pll_config_t;
+/* A setting only this kind of node has, e.g. a divider inside a PLL. */
+typedef struct clk_sim_param_info {
+    const char *name;           /* static string owned by the library */
+    uint32_t    flags;          /* CLK_SIM_PARAM_F_* */
+} clk_sim_param_info_t;
 
 typedef struct clk_sim_rate_req {
     int64_t  rate;
@@ -172,7 +131,9 @@ typedef void (*clk_sim_log_fn_t)(const char *str, void *user_data);
 
 typedef struct clk_sim_api {
     uint32_t    abi_version;    /* CLK_SIM_ABI_VERSION */
+    uint32_t    struct_size;    /* sizeof(clk_sim_api_t) the library was built with */
     const char *chipset_name;
+
 
     /* Lifecycle and version */
     void    (*init)(void);
@@ -200,20 +161,27 @@ typedef struct clk_sim_api {
     int32_t (*set_enable)(uint32_t node_id, uint8_t enable);
     int32_t (*get_enable)(uint32_t node_id, uint8_t *out_enable);
 
-    /* PLL low-level control */
-    int32_t (*pll_set_config)(uint32_t node_id, const clk_sim_pll_config_t *cfg);
-    int32_t (*pll_get_config)(uint32_t node_id, clk_sim_pll_config_t *out_cfg);
-    int32_t (*pll_set_spread)(uint32_t node_id, uint32_t mod_freq, uint32_t mod_rate, uint32_t spread_mode);
-    int32_t (*pll_get_min_rate)(uint32_t node_id, int64_t *out_rate);
-    int32_t (*pll_get_max_rate)(uint32_t node_id, int64_t *out_rate);
+    /* Rates a node with CLK_SIM_CAP_RATE can make; a limit that is not known is 0. */
+    int32_t (*get_rate_range)(uint32_t node_id, int64_t *out_min, int64_t *out_max);
 
-    /* MUX / DIV / GATE low-level control */
+    /*
+     * Parameters of a node, numbered from 0; a node without any has the count 0. Values are read
+     * and written all at once and in this order, because single ones may not make sense: `count`
+     * must be the number of parameters.
+     */
+    int32_t (*get_num_params)(uint32_t node_id, uint32_t *out_count);
+    int32_t (*get_param_info)(uint32_t node_id, uint32_t index, clk_sim_param_info_t *out_info);
+    int32_t (*get_params)(uint32_t node_id, int64_t *out_values, uint32_t count);
+    int32_t (*set_params)(uint32_t node_id, const int64_t *values, uint32_t count);
+
+    /* Time (us) the clock of a node needs to become stable after its registers were written. */
+    int32_t (*get_settle_time)(uint32_t node_id, uint32_t *out_us);
+
+    /* Raw register values */
     int32_t (*mux_set_value)(uint32_t node_id, uint32_t value);
     int32_t (*mux_get_value)(uint32_t node_id, uint32_t *out_value);
     int32_t (*div_set_value)(uint32_t node_id, uint32_t value);
     int32_t (*div_get_value)(uint32_t node_id, uint32_t *out_value);
-    int32_t (*gate_set_enable)(uint32_t node_id, uint8_t enable);
-    int32_t (*gate_get_enable)(uint32_t node_id, uint8_t *out_enable);
 
     /* SFR block and MMIO path info */
     int32_t (*get_sfr_block_info)(uint32_t block_id, clk_sim_sfr_block_info_t *out_info);
@@ -225,8 +193,9 @@ typedef struct clk_sim_api {
     int32_t (*write_sfr)(uint32_t block_id, uint32_t offset, uint32_t value);
 
     /* Setup helper and register dump */
-    int32_t (*setup_clock)(uint32_t node_id, int64_t rate, uint32_t *out_pll_id);
-    int32_t (*setup_pll_then_leaf)(uint32_t pll_id, int64_t pll_rate, uint32_t leaf_id, int64_t leaf_rate);
+    int32_t (*setup_clock)(uint32_t node_id, int64_t rate, uint32_t *out_source_id);
+    int32_t (*setup_source_then_leaf)(uint32_t source_id, int64_t source_rate, uint32_t leaf_id,
+                                      int64_t leaf_rate);
     int32_t (*dump_node_regs)(uint32_t node_id, uint32_t path_id, clk_sim_reg_write_t *writes,
                               uint32_t capacity, uint32_t *out_count);
     int32_t (*format_reg_detail)(const clk_sim_reg_write_t *write, char *buf, uint32_t buf_size);

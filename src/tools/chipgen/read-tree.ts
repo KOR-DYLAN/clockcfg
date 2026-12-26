@@ -1,17 +1,18 @@
 /*
  * Reads the clock tree of a chipset out of its clk_sim library: nodes, connections, value ranges
- * and the current settings. A mux that also divides or gates becomes one node per setting.
+ * and the current settings. What a node is follows from the controls the library reports for it; a
+ * clock with several of them becomes one node per setting.
  */
 import type { ClockNode } from '../../shared/types';
 import {
+    CLK_SIM_CAP_DIV,
+    CLK_SIM_CAP_ENABLE,
+    CLK_SIM_CAP_PARENT,
+    CLK_SIM_CAP_RATE,
     CLK_SIM_NO_NODE,
-    CLK_SIM_NODE,
-    CLK_SIM_NOTSUP,
     CLK_SIM_OK,
     ClkSimSession,
 } from '../../lib/clk-sim';
-
-const KIND = { FIXED: 0, EXTERNAL: 1, PLL: 2, MUX: 3, DIV: 4, GATE: 5, OTHER: 6 } as const;
 
 /** Adjustable range offered for an external clock input (Hz). */
 const EXTERNAL_RANGE: [number, number] = [0, 2000000000];
@@ -80,143 +81,88 @@ export function readTree(sim: ClkSimSession): GenNode[] {
         const [parentStatus, parentId] = sim.getParent(id);
         const parent = parentStatus === CLK_SIM_OK ? nameOf(parentId) : undefined;
 
-        switch (info.kind) {
-            case KIND.FIXED:
-                nodes.push({ id: name, type: 'source', label: name, freq: hz, block });
-                break;
+        const has = (cap: number): boolean => (info.caps & cap) !== 0;
 
-            case KIND.EXTERNAL:
-                nodes.push({
-                    id: name,
-                    type: 'source',
-                    label: name,
-                    freq: hz,
-                    range: EXTERNAL_RANGE,
-                    unit: 'Hz',
-                    block,
-                });
-                break;
-
-            case KIND.PLL: {
-                const [, enabled] = sim.getEnable(id);
-                const enableStatus = sim.setEnable(id, enabled)[0];
-                // without an enable control the PLL always runs
-                const on =
-                    enabled || enableStatus === CLK_SIM_NODE || enableStatus === CLK_SIM_NOTSUP;
-                const [maxStatus, max] = sim.pllGetMaxRate(id);
-                const node: GenNode = {
-                    id: name,
-                    type: 'pll',
-                    label: name,
-                    in: parent ?? fail(`PLL '${name}' has no reference clock`),
-                    default: on ? hz : 0,
-                    block,
-                };
-                // 0 turns the PLL off, so the lower end of the range is 0, not the minimum rate
-                if (maxStatus === CLK_SIM_OK && max > 0) {
-                    node.range = [0, max];
-                }
-                nodes.push(node);
-                break;
-            }
-
-            case KIND.MUX: {
-                const [, possible] = sim.getPossibleParents(id);
-                const inputs = [...new Set(possible.map(nameOf).filter((n): n is string => !!n))];
-                if (!inputs.length) {
-                    fail(`mux '${name}' has no named input`);
-                }
-                const selected = parent && inputs.includes(parent) ? parent : inputs[0];
-                const [divStatus, raw] = sim.divGetValue(id);
-                const range = divStatus === CLK_SIM_OK ? probeDivider(sim, id, raw) : null;
-                const [enableStatus, on] = sim.getEnable(id);
-                const gated = enableStatus === CLK_SIM_OK;
-                if (!range && !gated) {
-                    nodes.push({
-                        id: name,
-                        type: 'mux',
-                        label: name,
-                        inputs,
-                        default: selected,
-                        block,
-                    });
-                    break;
-                }
-                // a mux that also divides or gates: one node per setting, the last one is the
-                // clock itself; the others hold a setting of the same simulator node (`hw`)
-                const selector = name + SELECTOR_SUFFIX;
-                nodes.push({
-                    id: selector,
-                    type: 'mux',
-                    label: name + ' sel',
-                    inputs,
-                    default: selected,
-                    hw: name,
-                    block,
-                });
-                let last = selector;
-                if (range) {
-                    const divider = gated ? name + DIVIDER_SUFFIX : name;
-                    nodes.push({
-                        id: divider,
-                        type: 'divider',
-                        label: gated ? name + ' div' : name,
-                        in: selector,
-                        default: startDivisor(raw, range),
-                        range: [range[0] + 1, range[1] + 1],
-                        ...(gated && { hw: name }),
-                        block,
-                    });
-                    last = divider;
-                }
-                if (gated) {
-                    nodes.push({
-                        id: name,
-                        type: 'gate',
-                        label: name,
-                        in: last,
-                        default: on,
-                        block,
-                    });
-                }
-                break;
-            }
-
-            case KIND.DIV: {
-                const [, raw] = sim.divGetValue(id);
-                const range = probeDivider(sim, id, raw);
-                nodes.push({
-                    id: name,
-                    type: 'divider',
-                    label: name,
-                    in: parent ?? fail(`divider '${name}' has no input`),
-                    default: startDivisor(raw, range),
-                    ...(range && { range: [range[0] + 1, range[1] + 1] as [number, number] }),
-                    block,
-                });
-                break;
-            }
-
-            case KIND.GATE: {
-                const [, on] = sim.getEnable(id);
-                nodes.push({
-                    id: name,
-                    type: 'gate',
-                    label: name,
-                    in: parent ?? fail(`gate '${name}' has no input`),
-                    default: on,
-                    block,
-                });
-                break;
-            }
-
-            default:
-                nodes.push(
-                    parent
-                        ? { id: name, type: 'out', label: name, in: parent, block }
-                        : { id: name, type: 'source', label: name, freq: hz, block },
-                );
+        if (!info.numParents) {
+            const source: GenNode = { id: name, type: 'source', label: name, freq: hz, block };
+            nodes.push(
+                has(CLK_SIM_CAP_RATE) ? { ...source, range: EXTERNAL_RANGE, unit: 'Hz' } : source,
+            );
+            continue;
         }
+
+        if (has(CLK_SIM_CAP_RATE)) {
+            // without an enable control it always runs
+            const on = !has(CLK_SIM_CAP_ENABLE) || sim.getEnable(id)[1];
+            const [rangeStatus, limits] = sim.getRateRange(id);
+            nodes.push({
+                id: name,
+                type: 'pll',
+                label: name,
+                in: parent ?? fail(`PLL '${name}' has no reference clock`),
+                default: on ? hz : 0,
+                block,
+                // 0 turns the PLL off, so the lower end of the range is 0, not the minimum rate
+                ...(rangeStatus === CLK_SIM_OK && limits.max > 0 && { range: [0, limits.max] }),
+            });
+            continue;
+        }
+
+        // the clock passes its selector, divider and gate; the last one is the clock itself, the
+        // others hold a setting of the same simulator node (`hw`)
+        const settings: { suffix: string; title: string; node: Partial<GenNode> }[] = [];
+        if (has(CLK_SIM_CAP_PARENT)) {
+            const [, possible] = sim.getPossibleParents(id);
+            const inputs = [...new Set(possible.map(nameOf).filter((n): n is string => !!n))];
+            if (!inputs.length) {
+                fail(`mux '${name}' has no named input`);
+            }
+            const selected = parent && inputs.includes(parent) ? parent : inputs[0];
+            settings.push({
+                suffix: SELECTOR_SUFFIX,
+                title: ' sel',
+                node: { type: 'mux', inputs, default: selected },
+            });
+        }
+        if (has(CLK_SIM_CAP_DIV)) {
+            const [, raw] = sim.divGetValue(id);
+            const range = probeDivider(sim, id, raw);
+            // a mux whose divider cannot be set has none
+            if (range || !has(CLK_SIM_CAP_PARENT)) {
+                settings.push({
+                    suffix: DIVIDER_SUFFIX,
+                    title: ' div',
+                    node: {
+                        type: 'divider',
+                        default: startDivisor(raw, range),
+                        ...(range && { range: [range[0] + 1, range[1] + 1] }),
+                    },
+                });
+            }
+        }
+        if (has(CLK_SIM_CAP_ENABLE)) {
+            const [, on] = sim.getEnable(id);
+            settings.push({ suffix: '', title: '', node: { type: 'gate', default: on } });
+        }
+        if (!settings.length) {
+            settings.push({ suffix: '', title: '', node: { type: 'out' } });
+        }
+
+        let input = parent;
+        settings.forEach(({ suffix, title, node }, i) => {
+            const last = i === settings.length - 1;
+            const nodeId = last ? name : name + suffix;
+            nodes.push({
+                id: nodeId,
+                type: node.type!,
+                label: last ? name : name + title,
+                ...(node.type !== 'mux' && { in: input ?? fail(`'${name}' has no input`) }),
+                ...node,
+                ...(!last && { hw: name }),
+                block,
+            });
+            input = nodeId;
+        });
     }
 
     const ids = new Set<string>();

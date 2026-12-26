@@ -4,7 +4,15 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { DEFAULT_PREBUILT_LIB_DIR, listClkSimTargets } from '../lib/clk-sim';
+import {
+    CLK_SIM_CAP_RATE,
+    CLK_SIM_NODE,
+    CLK_SIM_OK,
+    CLK_SIM_PARAM_F_RATIO,
+    ClkSimStore,
+    DEFAULT_PREBUILT_LIB_DIR,
+    listClkSimTargets,
+} from '../lib/clk-sim';
 import { ROOT } from '../lib/paths';
 import { loadChip } from '../lib/chip-loader';
 import { defaultState } from '../lib/clock-model';
@@ -34,6 +42,46 @@ test('loading problems are reported, not fatal', () => {
     assert.match(noAddon.open('garbage').why!, /addon not built/);
     fs.rmSync(dir, { recursive: true, force: true });
 });
+
+for (const name of listClkSimTargets()) {
+    test(`${name}: the library describes the parameters of its nodes`, () => {
+        const sim = new ClkSimStore(libDir).open(name).session!;
+        sim.exclusive(() => {
+            sim.reset();
+            let described = 0;
+            for (const clock of sim.nodeNames()) {
+                const id = sim.idOf(clock)!;
+                const [status, params] = sim.getParams(id);
+                assert.equal(status, CLK_SIM_OK, clock);
+                if (!params.length) {
+                    assert.equal(sim.setParams(id, { nope: 1 }), CLK_SIM_NODE, clock);
+                    continue;
+                }
+                described++;
+                assert.ok(sim.getNodeInfo(id)[1].caps & CLK_SIM_CAP_RATE, clock);
+                assert.equal(new Set(params.map((p) => p.name)).size, params.length, clock);
+                assert.ok(
+                    params.some((p) => p.flags & CLK_SIM_PARAM_F_RATIO),
+                    clock,
+                );
+                assert.equal(sim.setParams(id, { nope: 1 }), CLK_SIM_NODE, clock);
+                const [settled, us] = sim.getSettleTime(id);
+                assert.ok(settled === CLK_SIM_OK && us > 0, clock);
+
+                // some PLLs cannot be set; the others keep what is written
+                const [, { max }] = sim.getRateRange(id);
+                if (sim.setEnable(id, true)[0] || sim.setRate(id, max || 1e9)[0]) {
+                    continue;
+                }
+                const [before, rate] = [sim.getParams(id)[1], sim.getRate(id)[1]];
+                assert.equal(sim.setParams(id, {}), CLK_SIM_OK, clock);
+                assert.deepEqual(sim.getParams(id)[1], before, clock);
+                assert.equal(sim.getRate(id)[1], rate, clock);
+            }
+            assert.ok(described > 0);
+        });
+    });
+}
 
 for (const name of listClkSimTargets()) {
     test(`${name}: the generated chip matches its library`, () => {
@@ -87,15 +135,17 @@ for (const name of listClkSimTargets()) {
         const session = open(name);
         const st = defaultState(chip);
         const before = evaluateWithDriver(chip, session, st);
-        const [id, ratio] = Object.entries(before.pll!).find(([, r]) => r.mult > 0)!;
-        const changed = driverPllRatio(chip, session, st, id, { mult: ratio.mult - 2 });
+        // the library names the fields; the first one is as good as any
+        const [id, ratio] = Object.entries(before.pll!)[0];
+        const [field, value] = Object.entries(ratio)[0];
+        const changed = driverPllRatio(chip, session, st, id, { [field]: value - 2 });
         assert.ok(changed.ok, changed.error);
         // setting that rate finds the same ratio again
         const after = evaluateWithDriver(chip, session, { ...st, [id]: changed.rate });
         assert.deepEqual([after.errors, after.freq[id]], [[], changed.rate]);
-        assert.equal(after.pll![id].mult, ratio.mult - 2);
+        assert.equal(after.pll![id][field], value - 2);
 
         assert.match(driverPllRatio(chip, session, st, id, { nope: 1 }).error!, /no field/);
-        assert.throws(() => driverPllRatio(chip, session, st, 'nope', { mult: 1 }), BadRequest);
+        assert.throws(() => driverPllRatio(chip, session, st, 'nope', { [field]: 1 }), BadRequest);
     });
 }
