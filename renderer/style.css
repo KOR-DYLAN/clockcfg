@@ -1043,6 +1043,11 @@ main {
     width: 62px;
     color: var(--fg);
 }
+.spread {
+    color: var(--mute);
+    font-size: 12px;
+    white-space: nowrap;
+}
 .tree td.state .tstate {
     margin-left: 40px;
 }
@@ -1265,4 +1270,7 @@ tr[aria-expanded='false'] .twisty::before {
 }
 .kv dd .ratio input {
     width: 72px;
+}
+.kv dd .ratio input[type='checkbox'] {
+    width: auto;
 }

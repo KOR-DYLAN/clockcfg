@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import { loadChip } from '../lib/chip-loader';
+import { paramsOf, pllSettings } from '../shared/pll-params';
 import { decodeRegister, defaultState, evaluate, normalizeState } from '../lib/clock-model';
 import { ROOT } from '../lib/paths';
 import type { EvalResult, State } from '../shared/types';
@@ -78,4 +79,14 @@ test('normalizeState keeps what fits', () => {
     assert.ok(!('BOGUS' in state) && !('TIM_APB1' in state));
     assert.equal(warnings.length, 4);
     assert.equal(normalizeState(chip, []).warnings.length, 1);
+});
+
+test('normalizeState keeps the settings inside a PLL', () => {
+    const pll = { id: 'P', type: 'pll', in: 'HSI', default: 0, range: [0, 1e9] };
+    const withPll = { ...chip, nodes: [...chip.nodes, pll as (typeof chip.nodes)[number]] };
+    const given = { P: 5e8, 'P:a': 3, 'P:b': -1, 'P:c': 1.5, 'P:d': 'x', 'HCLK:a': 1, 'NOPE:a': 1 };
+    const { state, warnings } = normalizeState(withPll, given);
+    assert.deepEqual(paramsOf(state, 'P'), { a: 3, b: -1 });
+    assert.deepEqual(warnings.map((w) => w.id).sort(), ['HCLK:a', 'NOPE:a', 'P:c', 'P:d']);
+    assert.deepEqual(pllSettings('P', 1, { a: 2 }), { P: 1, 'P:a': 2 });
 });

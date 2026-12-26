@@ -184,13 +184,37 @@ export interface RegisterView {
     fields: FieldView[];
 }
 
-/** Dividers and multipliers inside a PLL, by the field names of its kind. */
-export type PllRatio = Record<string, number>;
+/** Settings inside a PLL, by the names the library gives them. */
+export type PllParams = Record<string, number>;
 
-export interface PllRatioResult {
+export interface PllField {
+    name: string;
+    /** Divider or multiplier, or part of the spread spectrum modulation. */
+    group: 'ratio' | 'spread';
+    value: number;
+    /** Values it can hold, if known. */
+    min?: number;
+    max?: number;
+}
+
+/** Spread spectrum modulation: frequency in Hz, depth in ppm of the rate; 0: not set. */
+export interface PllSpread {
+    freq: number;
+    depth: number;
+}
+
+export interface PllInfo {
+    fields: PllField[];
+    /** Set if the PLL can modulate its clock. */
+    spread?: PllSpread & { on: boolean };
+}
+
+export interface PllResult {
     ok: boolean;
-    /** Output rate with this ratio, in Hz. */
+    /** Output rate with these settings, in Hz. */
     rate: number;
+    /** All settings of the PLL, to be stored with the rate. */
+    params: PllParams;
     error?: string;
 }
 
@@ -225,8 +249,8 @@ export interface RegisterSequence {
 }
 
 export interface EvalResult {
-    /** Driver: PLL id -> its ratio, for PLLs that are on. */
-    pll?: Record<string, PllRatio>;
+    /** Driver: PLL id -> its inner settings. All zeros if the PLL is off and was never set. */
+    pll?: Record<string, PllInfo>;
     /** Node id -> output clock in Hz. */
     freq: Record<string, number>;
     /** Driver: library get_rate before gated-off masking (clk_summary style). */

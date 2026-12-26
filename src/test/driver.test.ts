@@ -16,9 +16,11 @@ import {
 import { ROOT } from '../lib/paths';
 import { loadChip } from '../lib/chip-loader';
 import { defaultState } from '../lib/clock-model';
-import { driverPllRatio, DriverSession, DriverStore, evaluateWithDriver } from '../lib/driver';
+import { driverPll, DriverSession, DriverStore, evaluateWithDriver } from '../lib/driver';
 import { BadRequest } from '../lib/solver';
-import type { State } from '../shared/types';
+import { registerSequence } from '../lib/register-sequence';
+import { pllSettings } from '../shared/pll-params';
+import type { PllInfo, PllParams, State } from '../shared/types';
 
 const libDir = DEFAULT_PREBUILT_LIB_DIR;
 const store = new DriverStore(libDir);
@@ -129,23 +131,103 @@ for (const name of listClkSimTargets()) {
     });
 }
 
+const ratioOf = (info: PllInfo): PllParams =>
+    Object.fromEntries(
+        info.fields.filter((f) => f.group === 'ratio').map((f) => [f.name, f.value]),
+    );
+
 for (const name of listClkSimTargets()) {
+    test(`${name}: a PLL that is off can be turned on by its ratio`, () => {
+        const chip = loadChip(chipsDir, name);
+        const session = open(name);
+        const plls = chip.nodes.filter((n) => n.type === 'pll').map((n) => n.id);
+        const allOff = { ...defaultState(chip), ...Object.fromEntries(plls.map((id) => [id, 0])) };
+        const off = evaluateWithDriver(chip, session, allOff);
+        const settable = plls.filter((id) => off.pll![id]);
+        assert.ok(settable.length > 0);
+        for (const id of settable) {
+            // a ratio this PLL can have
+            const on = evaluateWithDriver(chip, session, { ...allOff, [id]: 1e9 });
+            const params = ratioOf(on.pll![id]);
+            assert.ok(
+                Object.values(params).some((v) => v !== 0),
+                id,
+            );
+            assert.deepEqual(Object.keys(ratioOf(off.pll![id])), Object.keys(params), id);
+
+            const set = driverPll(chip, session, allOff, id, { params });
+            assert.ok(set.ok, `${id}: ${set.error}`);
+            const state = { ...allOff, ...pllSettings(id, set.rate, set.params) };
+            assert.deepEqual(
+                ratioOf(evaluateWithDriver(chip, session, state).pll![id]),
+                params,
+                id,
+            );
+        }
+    });
+
     test(`${name}: the ratio of a PLL can be read and changed`, () => {
         const chip = loadChip(chipsDir, name);
         const session = open(name);
         const st = defaultState(chip);
         const before = evaluateWithDriver(chip, session, st);
         // the library names the fields; the first one is as good as any
-        const [id, ratio] = Object.entries(before.pll!)[0];
-        const [field, value] = Object.entries(ratio)[0];
-        const changed = driverPllRatio(chip, session, st, id, { [field]: value - 2 });
+        const [id, info] = Object.entries(before.pll!).find(([pll]) => Number(st[pll]) > 0)!;
+        const { name: field, value, min, max } = info.fields[0];
+        assert.ok(min! <= value && value <= max!);
+        const changed = driverPll(chip, session, st, id, { params: { [field]: value - 2 } });
         assert.ok(changed.ok, changed.error);
-        // setting that rate finds the same ratio again
-        const after = evaluateWithDriver(chip, session, { ...st, [id]: changed.rate });
-        assert.deepEqual([after.errors, after.freq[id]], [[], changed.rate]);
-        assert.equal(after.pll![id][field], value - 2);
+        assert.equal(changed.params[field], value - 2);
 
-        assert.match(driverPllRatio(chip, session, st, id, { nope: 1 }).error!, /no field/);
-        assert.throws(() => driverPllRatio(chip, session, st, 'nope', { [field]: 1 }), BadRequest);
+        const state = { ...st, ...pllSettings(id, changed.rate, changed.params) };
+        const after = evaluateWithDriver(chip, session, state);
+        assert.deepEqual([after.errors, after.notes, after.freq[id]], [[], [], changed.rate]);
+        assert.equal(after.pll![id].fields[0].value, value - 2);
+
+        // another rate wins over the ratio that was stored
+        const moved = evaluateWithDriver(chip, session, { ...state, [id]: st[id] });
+        assert.deepEqual([moved.errors, moved.freq[id]], [[], before.freq[id]]);
+        assert.deepEqual(ratioOf(moved.pll![id]), ratioOf(info));
+
+        const bad = (params: PllParams) => driverPll(chip, session, st, id, { params });
+        assert.match(bad({ nope: 1 }).error!, /no field/);
+        assert.match(bad({ [field]: max! + 1 }).error!, /refuses/);
+        assert.throws(() => driverPll(chip, session, st, 'nope', {}), BadRequest);
+    });
+
+    test(`${name}: spread spectrum is stored and written to the registers`, () => {
+        const chip = loadChip(chipsDir, name);
+        const session = open(name);
+        const st = defaultState(chip);
+        const plls = Object.entries(evaluateWithDriver(chip, session, st).pll!);
+        const others = plls.filter(([, info]) => !info.spread);
+        assert.ok(others.every(([, info]) => info.fields.every((f) => f.group === 'ratio')));
+
+        for (const [id, info] of plls.filter(([pll, i]) => i.spread && Number(st[pll]) > 0)) {
+            const enable = info.fields.find((f) => f.group === 'spread' && f.max === 1)!.name;
+            const wanted = { freq: 30000, depth: 10000 };
+            const set = driverPll(chip, session, st, id, { spread: wanted });
+            assert.ok(set.ok, set.error);
+            const off = { ...st, ...pllSettings(id, set.rate, set.params) };
+            assert.equal(evaluateWithDriver(chip, session, off).pll![id].spread!.on, false);
+
+            const on = driverPll(chip, session, off, id, { params: { [enable]: 1 } });
+            assert.ok(on.ok, on.error);
+            const state = { ...off, ...pllSettings(id, on.rate, on.params) };
+            const result = evaluateWithDriver(chip, session, state);
+            const spread = result.pll![id].spread!;
+            assert.deepEqual([result.errors, result.freq[id], spread.on], [[], set.rate, true]);
+            assert.ok(Math.abs(spread.freq - wanted.freq) < wanted.freq / 5, `${spread.freq} Hz`);
+            assert.ok(Math.abs(spread.depth - wanted.depth) < wanted.depth / 5, `${spread.depth}`);
+            assert.deepEqual(ratioOf(result.pll![id]), ratioOf(info));
+
+            const writes = (s: State) =>
+                registerSequence(chip, session, s, id).steps.map((w) => [w.offset, w.value]);
+            assert.notDeepEqual(writes(state), writes(off));
+
+            // it stays when only the rate changes
+            const moved = evaluateWithDriver(chip, session, { ...state, [id]: Number(st[id]) / 2 });
+            assert.deepEqual([moved.errors, moved.pll![id].spread!.on], [[], true]);
+        }
     });
 }

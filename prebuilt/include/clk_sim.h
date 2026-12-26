@@ -75,6 +75,7 @@ typedef enum clk_sim_status {
 
 /* Flags of a parameter (clk_sim_param_info_t.flags). */
 #define CLK_SIM_PARAM_F_RATIO       (1u << 0)   /* takes part in the ratio of output to input */
+#define CLK_SIM_PARAM_F_SPREAD      (1u << 1)   /* belongs to the spread spectrum modulation */
 
 typedef struct clk_sim_version {
     uint16_t vendor_id;
@@ -206,6 +207,20 @@ typedef struct clk_sim_api {
 
     /* Diagnostics */
     const char *(*status_string)(int32_t status);
+
+    /* ---- Functions below were added later: check struct_size before using them. ---- */
+
+    /* Values a parameter can hold. Not every combination is possible: set_params() decides. */
+    int32_t (*get_param_range)(uint32_t node_id, uint32_t index, int64_t *out_min, int64_t *out_max);
+
+    /*
+     * Spread spectrum modulation in physical units, for nodes with CLK_SIM_PARAM_F_SPREAD
+     * parameters: modulation frequency (Hz) and depth (ppm of the rate). 0: not set.
+     * set_spread() writes the nearest possible values and leaves the modulation on or off as it
+     * is; with a frequency of 0 the library chooses one.
+     */
+    int32_t (*get_spread)(uint32_t node_id, uint8_t *out_on, uint32_t *out_freq, uint32_t *out_depth);
+    int32_t (*set_spread)(uint32_t node_id, uint32_t freq, uint32_t depth);
 } clk_sim_api_t;
 
 /* Entry point function pointer type: symbol is "clk_sim_<target_lower>_get_api". */

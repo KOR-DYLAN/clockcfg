@@ -135,6 +135,6 @@ test('without the driver the built-in model is used', () => {
 
     const sequence = request('POST', 'sequence', { chip: 'demo', node: 'SYSCLK' }).body;
     assert.deepEqual([sequence.ok, sequence.steps], [false, []]);
-    const pll = request('POST', 'pll', { chip: 'demo', node: 'VCO', ratio: { m: 1 } }).body;
+    const pll = request('POST', 'pll', { chip: 'demo', node: 'VCO', params: { m: 1 } }).body;
     assert.equal(pll.ok, false);
 });

@@ -10,8 +10,9 @@ import type {
     ChipResponse,
     EvalResult,
     Layout,
-    PllRatio,
-    PllRatioResult,
+    PllParams,
+    PllResult,
+    PllSpread,
     RegisterSequence,
     PresetApplyResult,
     Project,
@@ -25,7 +26,7 @@ import type {
 import { ChipNotFound, ChipStore, validName } from './chip-loader';
 import { listChipPresets, loadPresetMeta, presetPath } from './sim-defaults';
 import { decodeRegister, defaultState, evaluate, normalizeState } from './clock-model';
-import { driverPllRatio, DriverStore, driverRate, evaluateWithDriver, OpenResult } from './driver';
+import { driverPll, DriverStore, driverRate, evaluateWithDriver, OpenResult } from './driver';
 import { stateChanges } from '../shared/state-diff';
 import { parseLayout, serializeLayout } from './layout-xml';
 import { registerSequence } from './register-sequence';
@@ -284,13 +285,19 @@ export function createBackend(config: BackendConfig): Request {
         };
     };
 
-    const postPll = (body: Body): PllRatioResult => {
+    const postPll = (body: Body): PllResult => {
         const valid =
             isObject(body) &&
             typeof body.chip === 'string' &&
             typeof body.node === 'string' &&
-            isObject(body.ratio) &&
-            Object.values(body.ratio).every((v) => Number.isSafeInteger(v)) &&
+            (body.params === undefined ||
+                (isObject(body.params) &&
+                    Object.values(body.params).every((v) => Number.isSafeInteger(v)))) &&
+            (body.spread === undefined ||
+                (isObject(body.spread) &&
+                    [body.spread.freq, body.spread.depth].every(
+                        (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 2 ** 32,
+                    ))) &&
             (body.state === undefined || isObject(body.state));
         if (!valid) {
             fail(400, 'bad request');
@@ -298,15 +305,17 @@ export function createBackend(config: BackendConfig): Request {
         const chip = getChip(body.chip as string);
         const { session, why } = openSession(chip);
         if (!session) {
-            return { ok: false, rate: 0, error: why || 'needs the chipset simulator' };
+            return {
+                ok: false,
+                rate: 0,
+                params: {},
+                error: why || 'needs the chipset simulator',
+            };
         }
-        return driverPllRatio(
-            chip,
-            session,
-            body.state ?? {},
-            body.node as string,
-            body.ratio as PllRatio,
-        );
+        return driverPll(chip, session, body.state ?? {}, body.node as string, {
+            params: body.params as PllParams | undefined,
+            spread: body.spread as PllSpread | undefined,
+        });
     };
 
     const postSequence = (body: Body): RegisterSequence => {

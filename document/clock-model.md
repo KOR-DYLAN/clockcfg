@@ -214,7 +214,7 @@ npm test
 - `gate`: 입력 `in` 하나를 가지며 상태는 `true`/`false`입니다. 꺼지면 0 Hz이고 한계값 검사 대상에서 제외됩니다. 레지스터 필드에서는 map 인코딩(`"0": false, "1": true`)을 씁니다. 솔버는 게이트를 바꾸지 않습니다.
 - `plls`(시트 파일): PLL 하나를 이루는 노드 묶음 `{id, label, m(divider), n(multiplier), outputs(divider 1~8개)}`. 다이어그램에서 이름 붙은 점선 상자로 묶입니다. id는 노드 id와 겹치면 안 됩니다.
 - `groups`(시트 파일): 화면에서 하나의 상자로 묶을 노드 목록 `{id, label(선택), nodes}`. 동작에는 영향이 없습니다. `nodes`는 비어 있으면 안 되고 같은 시트 파일의 노드만 쓸 수 있으며, 그룹 id는 칩 전체에서 유일해야 합니다. chipgen은 시트마다 노드 종류별 그룹(Clock sources, PLLs, Dividers, Clock muxes 등)을 씁니다.
-- `pll` 노드: PLL 하나를 출력 주파수 하나로 나타냅니다. 칩셋 드라이버가 M/N 등 내부 값을 정하는 칩(clk_sim 칩)에서 씁니다. 내장 평가기와 솔버는 값을 그대로 출력으로 씁니다.
+- `pll` 노드: PLL 하나를 출력 주파수 하나로 나타냅니다. 칩셋 드라이버가 M/N 등 내부 값을 정하는 칩(clk_sim 칩)에서 씁니다. 내장 평가기와 솔버는 값을 그대로 출력으로 씁니다. PLL 내부 설정은 상태에 `<id>:<이름>` 정수로 함께 저장되고, 내장 평가기와 솔버는 쓰지 않습니다.
 - `driver`(`chip.yaml`): 사용할 칩셋 드라이버(clk_sim target) 이름. 자세한 내용은 [driver-api.md](driver-api.md).
 
 clk_sim 라이브러리에서 생성한 칩 정의(`npm run chipgen`, [driver-api.md](driver-api.md))는 직접 고치지 말고 다시 생성합니다.

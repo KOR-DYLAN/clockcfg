@@ -2,9 +2,17 @@
  * Editors for the settings of a node, used by the diagram, the tree and the detail panel. Which
  * editor a node gets depends only on its kind and its allowed values.
  */
-import type { ClockNode, PllRatioResult } from '../shared/types';
+import type {
+    ClockNode,
+    PllField,
+    PllInfo,
+    PllParams,
+    PllResult,
+    PllSpread,
+} from '../shared/types';
+import { pllSettings } from '../shared/pll-params.js';
 import { api } from './api.js';
-import { commitValue } from './controller.js';
+import { applyChanges, commitValue } from './controller.js';
 import { html, option, setStatus } from './dom.js';
 import { formatClock, formatHz } from './format.js';
 import { app, chip } from './store.js';
@@ -139,68 +147,177 @@ export function powerSwitch(node: ClockNode): Editor {
 }
 
 /**
- * The dividers and multipliers inside a PLL. A change is turned into a rate by the simulator and
- * stored as that; empty while the PLL is off or its ratio is not known.
+ * Settings inside a PLL: its ratio, or its spread spectrum modulation. The library decides which
+ * fields there are. The simulator checks a change and turns it into a rate; the rate and all
+ * fields are stored. A PLL that is off often needs several fields before the ratio is possible:
+ * they are kept here until then, and turn the PLL on.
  */
-export function ratioEditor(node: ClockNode): Editor {
+export function pllEditor(node: ClockNode, group: PllField['group']): Editor {
     const element = html('span', 'ratio');
     let inputs = new Map<string, HTMLInputElement>();
+    let draft: PllParams = {};
+    const isOff = (): boolean => !(Number(app.state[node.id]) > 0);
+    const info = (): PllInfo | undefined => app.result?.pll?.[node.id];
 
-    const apply = async (field: string, input: HTMLInputElement): Promise<void> => {
-        const value = Number(input.value);
+    const send = async (
+        label: string,
+        change: { params?: PllParams; spread?: PllSpread },
+    ): Promise<void> => {
         const problem = (text: string): void => {
-            setStatus(`${node.label} ${field.toUpperCase()}: ${text}`, true);
+            setStatus(`${node.label} ${label}: ${text}`, true);
             sync(true);
         };
-        if (input.value === '' || !Number.isInteger(value)) {
-            problem('must be a whole number');
-            return;
-        }
         const chipName = app.chipName;
         try {
-            const result = await api<PllRatioResult>('pll', 'POST', {
+            const result = await api<PllResult>('pll', 'POST', {
                 chip: chipName,
                 state: app.state,
                 node: node.id,
-                ratio: { [field]: value },
+                ...change,
             });
             if (chipName !== app.chipName) {
+                return;
+            }
+            if (!result.ok && isOff()) {
+                setStatus(`${node.label} stays off, fill in the whole ratio: ${result.error}`);
                 return;
             }
             if (!result.ok) {
                 problem(result.error ?? 'not possible');
                 return;
             }
-            commitValue(node.id, result.rate);
+            draft = {};
+            applyChanges(pllSettings(node.id, result.rate, result.params));
             setStatus(`${node.label}: ${formatHz(result.rate)}`);
         } catch (e) {
             problem((e as Error).message);
         }
     };
 
-    const sync = (force = false): void => {
-        const ratio = app.result?.pll?.[node.id] ?? {};
-        const fields = Object.keys(ratio);
-        if (fields.join() !== [...inputs.keys()].join()) {
-            inputs = new Map();
-            element.replaceChildren();
-            for (const field of fields) {
-                const input = html('input');
-                input.type = 'number';
-                input.step = '1';
-                input.ariaLabel = `${node.label} ${field}`;
-                input.onchange = () => void apply(field, input);
-                const box = html('label', '', field.toUpperCase());
-                box.append(input);
-                element.append(box);
-                inputs.set(field, input);
+    const applyField = (field: PllField, input: HTMLInputElement): void => {
+        const value = isSwitch(field) ? Number(input.checked) : Number(input.value);
+        const label = field.name.toUpperCase();
+        if (input.value === '' || !Number.isInteger(value)) {
+            setStatus(`${node.label} ${label}: must be a whole number`, true);
+            sync(true);
+            return;
+        }
+        if (group === 'spread' && input.checked && !info()?.spread?.depth) {
+            setStatus(`${node.label}: set the modulation depth (%) first`, true);
+            sync(true);
+            return;
+        }
+        const params = { ...draft, [field.name]: value };
+        if (isOff()) {
+            draft = params;
+        }
+        void send(label, { params });
+    };
+
+    // kHz and %: the library finds the fields that come closest
+    const applySpread = (key: keyof PllSpread, input: HTMLInputElement): void => {
+        const { freq = 0, depth = 0 } = info()?.spread ?? {};
+        const value = Math.round(Number(input.value) * SPREAD_UNITS[key].scale);
+        if (input.value === '' || !(value >= 0)) {
+            setStatus(`${node.label}: enter a number`, true);
+            sync(true);
+            return;
+        }
+        void send('modulation', { spread: { freq, depth, [key]: value } });
+    };
+
+    const addInput = (key: string, name: string, unit = ''): HTMLInputElement => {
+        const input = html('input');
+        input.type = 'number';
+        input.ariaLabel = `${node.label} ${key}`;
+        const box = html('label', '', name);
+        box.append(input);
+        if (unit) {
+            box.append(unit);
+        }
+        element.append(box);
+        inputs.set(key, input);
+        return input;
+    };
+
+    const build = (fields: PllField[], spread: boolean): void => {
+        inputs = new Map();
+        element.replaceChildren();
+        for (const field of fields.filter(isSwitch)) {
+            const input = addInput(field.name, field.name.toUpperCase());
+            input.type = 'checkbox';
+            input.onchange = () => applyField(field, input);
+        }
+        if (spread) {
+            for (const key of ['freq', 'depth'] as const) {
+                const input = addInput(key, '', SPREAD_UNITS[key].unit);
+                input.min = '0';
+                input.step = 'any';
+                input.title = SPREAD_UNITS[key].title;
+                input.onchange = () => applySpread(key, input);
             }
         }
-        for (const [field, input] of inputs) {
+        for (const field of fields.filter((f) => !isSwitch(f))) {
+            const input = addInput(field.name, field.name.toUpperCase());
+            input.step = '1';
+            if (field.min !== undefined && field.max !== undefined) {
+                input.min = String(field.min);
+                input.max = String(field.max);
+                input.title = `${field.min} to ${field.max}`;
+            }
+            input.onchange = () => applyField(field, input);
+        }
+    };
+
+    const sync = (force = false): void => {
+        if (!isOff()) {
+            draft = {};
+        }
+        const spread = group === 'spread' && !isOff() ? info()?.spread : undefined;
+        // a field with a single value cannot be set
+        const fields = (info()?.fields ?? []).filter(
+            (f) => f.group === group && (f.max === undefined || f.max !== f.min),
+        );
+        const shown = group === 'ratio' || spread ? fields : [];
+        const values = new Map<string, number>(
+            shown.map((f) => [f.name, draft[f.name] ?? f.value]),
+        );
+        if (spread) {
+            values.set('freq', spread.freq / SPREAD_UNITS.freq.scale);
+            values.set('depth', spread.depth / SPREAD_UNITS.depth.scale);
+        }
+        if ([...values.keys()].sort().join() !== [...inputs.keys()].sort().join()) {
+            build(shown, !!spread);
+        }
+        for (const [name, input] of inputs) {
+            const value = values.get(name)!;
+            input.checked = value === 1;
             if (force || document.activeElement !== input) {
-                input.value = String(ratio[field]);
+                input.value = input.type === 'checkbox' ? 'on' : String(value);
             }
         }
     };
     return { element, sync: () => sync() };
+}
+
+const isSwitch = (f: PllField): boolean => f.min === 0 && f.max === 1;
+
+const SPREAD_UNITS = {
+    freq: { unit: 'kHz', scale: 1e3, title: 'Modulation frequency' },
+    depth: { unit: '%', scale: 1e4, title: 'Modulation depth, in % of the clock' },
+} as const;
+
+/** Tells in one line that a PLL modulates its clock; empty if it does not. */
+export function spreadNote(node: ClockNode): Editor {
+    const element = html('span', 'spread');
+    element.title = 'Spread spectrum: modulation frequency and depth';
+    const sync = (): void => {
+        const spread = app.result?.pll?.[node.id]?.spread;
+        const { freq, depth } = SPREAD_UNITS;
+        element.textContent =
+            spread?.on && Number(app.state[node.id]) > 0
+                ? `SSC ${spread.freq / freq.scale} ${freq.unit} ${spread.depth / depth.scale} ${depth.unit}`
+                : '';
+    };
+    return { element, sync };
 }
