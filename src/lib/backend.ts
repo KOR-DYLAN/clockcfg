@@ -31,16 +31,8 @@ import { ChipNotFound, ChipStore, validName } from './chip-loader';
 import { listChipPresets, loadPresetMeta, presetPath } from './sim-defaults';
 import { affectedClocks } from './affected';
 import { decodeRegister, defaultState, evaluate, normalizeState } from './clock-model';
-import {
-    type DriverSession,
-    driverPll,
-    DriverStore,
-    driverRate,
-    evaluateWithDriver,
-    OpenResult,
-    pllRatesOf,
-    rateNode,
-} from './driver';
+import { driverPll, driverRate, evaluateWithDriver, pllRatesOf, rateNode } from './driver';
+import { type DriverSession, DriverStore, OpenResult } from './driver-session';
 import { exportMemory, importMemory } from './memory-image';
 import { stateChanges } from '../shared/state-diff';
 import { parseLayout, serializeLayout } from './layout-xml';

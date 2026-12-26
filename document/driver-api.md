@@ -83,7 +83,16 @@
 
 ## 적용 순서
 
-`evaluateWithDriver`(`src/lib/driver.ts`)는 상태를 라이브러리에 넣을 때 다음 순서로 호출합니다.
+드라이버 코드는 네 파일입니다.
+
+| 파일 | 내용 |
+|---|---|
+| `src/lib/driver.ts` | 앱이 요청하는 일: 평가, PLL 비율, 주파수 설정(Determine/Set) |
+| `src/lib/driver-apply.ts` | 설정 → 라이브러리(`applyState`) |
+| `src/lib/driver-read.ts` | 라이브러리 → 설정과 주파수(`readBack`, `readRates`, `readSettings`) |
+| `src/lib/driver-session.ts` | 열린 라이브러리 하나. 노드 이름으로 호출(`DriverSession`) |
+
+`evaluateWithDriver`는 상태를 라이브러리에 넣을 때 다음 순서로 호출합니다.
 
 1. `range`가 있는 source(외부 클럭): `set_rate`
 2. PLL: `set_enable`(값 > 0), 켜는 경우 `set_rate`. enable 제어가 없는 PLL이 돌려주는 `NODE`/`NOTSUP`은 무시

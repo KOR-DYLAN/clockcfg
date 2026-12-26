@@ -16,7 +16,9 @@ import { compare } from '../shared/compare';
 import { orderChanges } from './change-order';
 import { CLK_SIM_OK } from './clk-sim';
 import { normalizeState } from './clock-model';
-import { applyState, type DriverSession, evaluateWithDriver, hwOf, type RegWrite } from './driver';
+import { evaluateWithDriver } from './driver';
+import { applyState } from './driver-apply';
+import { type DriverSession, hwOf, type RegWrite } from './driver-session';
 import { BadRequest } from './solver';
 
 /** Wait after a write if the library does not tell the time. */
