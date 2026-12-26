@@ -13,6 +13,13 @@ import type { ClockNode, State, Value } from './types';
  */
 export type TreeStatus = 'on' | 'off' | 'no-input' | 'pll-off';
 
+export const STATUS_TEXT: Record<TreeStatus, string> = {
+    on: 'on',
+    off: 'off',
+    'no-input': 'no input',
+    'pll-off': 'PLL off',
+};
+
 export interface TreeLine {
     depth: number;
     /** Name of the clock: the driver clock, else the node id. */

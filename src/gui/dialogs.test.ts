@@ -3,7 +3,7 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { type App, guiTest, temporaryData, withApp } from './app';
+import { type App, catchFiles, guiTest, temporaryData, withApp } from './app';
 
 const isOpen = `!document.getElementById('modal').hidden`;
 const title = (app: App): Promise<string> => app.text('#mTitle');
@@ -22,15 +22,6 @@ async function saveAs(app: App, name: string): Promise<void> {
     await app.fill('.mbox input', name);
     await app.press('Save');
     await app.until(`!(${isOpen})`);
-}
-
-/** Files go to `window.saved` instead of the dialog of the system. */
-async function catchFiles(app: App): Promise<void> {
-    await app.evaluate(`void (HTMLAnchorElement.prototype.click = async function () {
-        window.saved = { name: this.download, text: await (await fetchBlob(this.href)).text() };
-    })`);
-    await app.evaluate(`void (window.blobs = new Map(), window.fetchBlob = (u) => blobs.get(u),
-        URL.createObjectURL = (b) => (blobs.set('blob:1', b), 'blob:1'))`);
 }
 
 describe('dialogs', { concurrency: 3 }, () => {
