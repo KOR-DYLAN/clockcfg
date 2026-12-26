@@ -48,13 +48,13 @@ export interface PerNodeJson {
 export interface ChipPresetMeta {
     name: string;
     title?: string;
+    /** The preset chipgen takes the chip defaults from; else the first one by name. */
+    default?: boolean;
     /** Path to clk_summary text, relative to the repo root. */
     summary_log?: string;
     all_plls_on?: boolean;
     all_gates_on?: boolean;
 }
-
-export const DEFAULT_PRESET_NAME = 'default';
 
 export interface GenLike {
     id: string;
@@ -342,6 +342,11 @@ export function listChipPresets(root: string, chipset: string): string[] {
             );
         })
         .sort();
+}
+
+export function defaultPreset(root: string, chipset: string): string | undefined {
+    const presets = listChipPresets(root, chipset);
+    return presets.find((p) => loadPresetMeta(presetPath(root, chipset, p))?.default) ?? presets[0];
 }
 
 export function loadPresetMeta(presetDir: string): ChipPresetMeta | undefined {

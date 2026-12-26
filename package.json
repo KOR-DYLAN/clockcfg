@@ -8,6 +8,7 @@
     "build": "npm run build:addon && npm run build:ts",
     "build:addon": "node-gyp rebuild --directory native",
     "build:ts": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.node.json && tsc -p tsconfig.renderer.json",
+    "chipgen": "npm run build:ts && node dist/node/tools/chipgen.js",
     "start": "npm run build:ts && electron .",
     "test": "npm run build:ts && node --test dist/node/test/*.test.js",
     "lint": "eslint src && prettier --check .",
