@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as path from 'node:path';
+import { loadChip } from '../lib/chip-loader';
+import { defaultState, evaluate } from '../lib/clock-model';
+import { ROOT } from '../lib/paths';
 import { clockTree, treeText, treeView } from '../shared/clock-tree';
 import { sameLayout } from '../shared/state-diff';
 import type { ClockNode } from '../shared/types';
@@ -106,4 +110,13 @@ test('layouts are the same whatever the order of their nodes', () => {
     assert.ok(!sameLayout(a, { ...a, n: { x: 1, y: 3 } }));
     assert.ok(!sameLayout(a, { ...a, m: { x: 3, y: 4 } }));
     assert.ok(!sameLayout(a, { n: a.n }));
+});
+
+test('the tree of a whole chip has every clock once', () => {
+    const chip = loadChip(path.join(ROOT, 'src/test/fixtures'), 'model-chip');
+    const state = defaultState(chip);
+    const lines = clockTree(chip.nodes, state, evaluate(chip, state).freq);
+    const clocks = new Set(chip.nodes.map((n) => n.hw ?? n.id));
+    assert.equal(lines.length, clocks.size);
+    assert.equal(new Set(lines.map((l) => l.name)).size, clocks.size);
 });

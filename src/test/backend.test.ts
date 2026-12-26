@@ -4,18 +4,21 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createBackend } from '../lib/backend';
-import { DEFAULT_PREBUILT_LIB_DIR } from '../lib/clk-sim';
 import { ROOT } from '../lib/paths';
 
-const chipsDir = path.join(ROOT, 'chips');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clockcfg-data-'));
+const chipsDir = path.join(dataDir, 'chips');
 test.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
-const backend = createBackend({
-    chipsDir,
-    dataDir,
-    driverDir: DEFAULT_PREBUILT_LIB_DIR,
-});
+// the model chip once more, with a settings version, a preset and a driver that is not installed
+const demoDir = path.join(chipsDir, 'demo');
+fs.cpSync(path.join(ROOT, 'src/test/fixtures/model-chip'), demoDir, { recursive: true });
+fs.appendFileSync(path.join(demoDir, 'chip.yaml'), '\ndriver: demo\nstate_version: 2\n');
+const presetDir = path.join(chipsDir, 'defaults', 'demo', 'base');
+fs.mkdirSync(presetDir, { recursive: true });
+fs.writeFileSync(path.join(presetDir, 'preset.yaml'), 'name: base\ntitle: Base settings\n');
+
+const backend = createBackend({ chipsDir, dataDir, driverDir: '/nonexistent' });
 
 /** A request whose body the test inspects freely. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,7 +28,7 @@ const request = (method: string, route: string, body?: unknown): { status: numbe
 test('projects and autosave', () => {
     assert.deepEqual(request('GET', 'projects').body, []);
 
-    const saved = request('PUT', 'project/board', { chip: 'stm32f407', state: { VCO: 200 } });
+    const saved = request('PUT', 'project/board', { chip: 'demo', state: { VCO: 200 } });
     assert.equal(saved.status, 200);
     assert.equal(request('GET', 'project/board').body.state.VCO, 200);
 
@@ -33,8 +36,8 @@ test('projects and autosave', () => {
     assert.deepEqual(names, ['board']);
 
     // the autosave is not listed as a project
-    request('PUT', 'autosave/stm32f407', { state: { VCO: 100 }, project: 'board' });
-    assert.equal(request('GET', 'autosave/stm32f407').body.project, 'board');
+    request('PUT', 'autosave/demo', { state: { VCO: 100 }, project: 'board' });
+    assert.equal(request('GET', 'autosave/demo').body.project, 'board');
     assert.equal(request('GET', 'projects').body.length, 1);
 
     request('DELETE', 'project/board');
@@ -45,23 +48,23 @@ test('layouts are stored as XML; the old JSON file is still read', () => {
     const file = (name: string): string => path.join(dataDir, 'layouts', name);
     fs.mkdirSync(path.join(dataDir, 'layouts'), { recursive: true });
 
-    fs.writeFileSync(file('stm32f407.layout.json'), '{ "HSE": { "x": 5, "y": 6 } }');
-    assert.deepEqual(request('GET', 'layout/stm32f407').body, { HSE: { x: 5, y: 6 } });
+    fs.writeFileSync(file('demo.layout.json'), '{ "HSE": { "x": 5, "y": 6 } }');
+    assert.deepEqual(request('GET', 'layout/demo').body, { HSE: { x: 5, y: 6 } });
 
     const layout = { HSE: { x: 7, y: 8 }, HCLK: { x: 1, y: 2, port: true } };
-    assert.equal(request('PUT', 'layout/stm32f407', layout).status, 200);
+    assert.equal(request('PUT', 'layout/demo', layout).status, 200);
 
-    const xml = fs.readFileSync(file('stm32f407.layout.xml'), 'utf8');
+    const xml = fs.readFileSync(file('demo.layout.xml'), 'utf8');
     assert.match(xml, /<sheet id="pll">\n {8}<node id="HSE" x="7" y="8"\/>/);
     assert.match(xml, /<node id="HCLK" x="1" y="2" port="true"\/>/);
-    assert.deepEqual(request('GET', 'layout/stm32f407').body, layout);
+    assert.deepEqual(request('GET', 'layout/demo').body, layout);
 
     // a broken file is an error, not silently the default
-    fs.writeFileSync(file('stm32f407.layout.xml'), '<layout><node id="HSE"</layout>');
-    assert.equal(request('GET', 'layout/stm32f407').status, 500);
+    fs.writeFileSync(file('demo.layout.xml'), '<layout><node id="HSE"</layout>');
+    assert.equal(request('GET', 'layout/demo').status, 500);
 
-    request('DELETE', 'layout/stm32f407');
-    assert.equal(request('GET', 'layout/stm32f407').status, 404);
+    request('DELETE', 'layout/demo');
+    assert.equal(request('GET', 'layout/demo').status, 404);
 });
 
 test('bad names and requests', () => {
@@ -71,9 +74,9 @@ test('bad names and requests', () => {
         ['PUT', 'project/a.b', {}, 400],
         ['GET', 'project/a/b', undefined, 404],
         ['POST', 'evaluate', {}, 400],
-        ['POST', 'decode', { chip: 'stm32f407', register: 'X', value: 0 }, 400],
-        ['POST', 'rate', { chip: 'stm32f407', node: 'NOPE', rate: 9 }, 400],
-        ['PUT', 'layout/stm32f407', { HSE: { x: 'a', y: 0 } }, 400],
+        ['POST', 'decode', { chip: 'demo', register: 'X', value: 0 }, 400],
+        ['POST', 'rate', { chip: 'demo', node: 'NOPE', rate: 9 }, 400],
+        ['PUT', 'layout/demo', { HSE: { x: 'a', y: 0 } }, 400],
         ['GET', 'constructor', undefined, 404],
     ];
     for (const [method, route, body, status] of cases) {
@@ -81,16 +84,57 @@ test('bad names and requests', () => {
     }
 });
 
-test('the engine follows the driver', () => {
-    const withoutDriver = createBackend({ chipsDir, dataDir, driverDir: '/nonexistent' });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const post = (route: string, body: unknown): any => withoutDriver('POST', route, body).body;
+test('settings of an older version: a project keeps its values, a session does not', () => {
+    const defaults = request('GET', 'chip/demo').body.default_state;
+    const old = {
+        format: 'clockcfg-project',
+        version: 1,
+        chip: 'demo',
+        state_version: 1,
+        state: { ...defaults, VCO: 200 },
+    };
+    const projects = path.join(dataDir, 'projects');
+    fs.mkdirSync(projects, { recursive: true });
+    fs.writeFileSync(path.join(projects, 'old.json'), JSON.stringify(old));
+    const project = request('GET', 'project/old').body;
+    assert.equal(project.state.VCO, 200);
+    assert.match(project.warnings[0].msg, /saved values kept/);
+    request('DELETE', 'project/old');
 
-    const result = post('evaluate', { chip: 'stm32f407', state: {} });
+    const session = path.join(projects, '_autosave_demo.json');
+    // the first files had no version at all
+    for (const version of [1, undefined]) {
+        const doc = { ...old, state_version: version, project: 'old' };
+        fs.writeFileSync(session, JSON.stringify(doc));
+        const restored = request('GET', 'autosave/demo').body;
+        assert.deepEqual(restored.state, defaults);
+        assert.equal(restored.project, undefined);
+        assert.match(restored.warnings[0].msg, /chip defaults used/);
+    }
+    fs.rmSync(session);
+});
+
+test('presets are listed, but need the simulator', () => {
+    assert.deepEqual(request('GET', 'chip/demo').body.presets, [
+        { id: 'base', title: 'Base settings' },
+    ]);
+    const apply = (preset: string) => request('POST', 'preset', { chip: 'demo', preset });
+    assert.equal(apply('nope').status, 404);
+    assert.equal(apply('base').status, 400);
+    assert.match(apply('base').body.error, /not found/);
+});
+
+test('without the driver the built-in model is used', () => {
+    const result = request('POST', 'evaluate', { chip: 'demo', state: {} }).body;
     assert.equal(result.engine, 'model');
     assert.match(result.driver_warning, /not found/);
 
-    const rate = { chip: 'stm32f407', node: 'SYSCLK', rate: 100e6, commit: true };
-    const set = post('rate', rate);
+    const rate = { chip: 'demo', node: 'SYSCLK', rate: 100e6, commit: true };
+    const set = request('POST', 'rate', rate).body;
     assert.ok(set.ok && set.state.VCO);
+
+    const sequence = request('POST', 'sequence', { chip: 'demo', node: 'SYSCLK' }).body;
+    assert.deepEqual([sequence.ok, sequence.steps], [false, []]);
+    const pll = request('POST', 'pll', { chip: 'demo', node: 'VCO', ratio: { m: 1 } }).body;
+    assert.equal(pll.ok, false);
 });
