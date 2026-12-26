@@ -80,6 +80,7 @@ sudo apt install ./clockcfg_*.deb
 - `with-chips`에는 이 PC의 `chips/`와 라이브러리가 그대로 들어갑니다. 받아도 되는 사람에게만 주고 공개된 곳에 올리지 마세요. `release/`는 git에서 제외됩니다.
 - 설치하면 앱 목록의 **Clock Configuration**이나 `clockcfg` 명령으로 실행합니다. 프로젝트와 배치는 사용자별로 `~/.config/clockcfg/`에 저장되며, 앱을 지워도 남습니다.
 - 만든 PC와 같은 CPU 종류용입니다. 필요한 glibc 버전은 애드온을 빌드한 PC에 따라 정해져 패키지에 기록됩니다.
+- 새 버전은 `npm version <버전> --no-git-tag-version`으로 번호를 올리고 [CHANGELOG.md](CHANGELOG.md)에 바뀐 점을 적은 뒤 만듭니다. 설치된 PC에서는 같은 방법으로 덮어 설치하면 됩니다.
 
 ## 환경 변수
 
