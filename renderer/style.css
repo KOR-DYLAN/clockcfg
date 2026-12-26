@@ -1303,3 +1303,43 @@ tr[aria-expanded='false'] .twisty::before {
 .kv dd .ratio input[type='checkbox'] {
     width: auto;
 }
+
+/* memory dialogs */
+.mbox .memtext {
+    box-sizing: border-box;
+    width: 100%;
+    height: 22vh;
+    margin-bottom: 8px;
+    resize: vertical;
+    white-space: pre;
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+}
+.memfile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+.memfile .memname {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mbox .memfile input[type='text'] {
+    width: 130px;
+}
+.memfile input.invalid {
+    border-color: var(--err);
+}
+.memreport {
+    margin-top: 8px;
+}
+.memchanges {
+    max-height: 26vh;
+    margin: 4px 0;
+    padding-left: 18px;
+    overflow: auto;
+    font-size: 12px;
+}

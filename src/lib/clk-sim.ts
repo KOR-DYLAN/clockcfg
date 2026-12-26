@@ -174,6 +174,8 @@ interface ClkSimAddon {
     getSfrBlockInfo(handle: unknown, blockId: number): ClkSimResult<ClkSimSfrBlockInfo>;
     getMmioPathInfo(handle: unknown, pathId: number): ClkSimResult<ClkSimMmioPathInfo>;
     getSfrSize(handle: unknown, blockId: number): ClkSimResult<number>;
+    getSfrBase(handle: unknown, blockId: number, pathId: number): ClkSimResult<number>;
+    readSfr(handle: unknown, blockId: number, offset: number): ClkSimResult<number>;
     writeSfr(handle: unknown, blockId: number, offset: number, value: number): ClkSimResult<null>;
     setupClock(handle: unknown, nodeId: number, rate: number): ClkSimResult<number>;
     setupSourceThenLeaf(
@@ -253,7 +255,7 @@ export class ClkSimSession {
         }
     }
 
-    private sfrBlocks(): [id: number, size: number][] {
+    sfrBlocks(): [id: number, size: number][] {
         if (!this.blocks) {
             this.blocks = [];
             for (let id = 0; ; id++) {
@@ -424,6 +426,15 @@ export class ClkSimSession {
 
     getSfrSize(blockId: number) {
         return this.addon.getSfrSize(this.handle, blockId);
+    }
+
+    /** Address of a block in an address map. */
+    getSfrBase(blockId: number, pathId: number) {
+        return this.addon.getSfrBase(this.handle, blockId, pathId);
+    }
+
+    readSfr(blockId: number, offset: number) {
+        return this.addon.readSfr(this.handle, blockId, offset);
     }
 
     writeSfr(blockId: number, offset: number, value: number) {

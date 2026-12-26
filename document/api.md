@@ -15,6 +15,9 @@
 | POST | `solve` | 목표 주파수를 만족하는 설정을 탐색 |
 | POST | `rate` | 노드 하나의 rate를 determine(`commit:false`) 또는 set(`commit:true`). 요청 `{chip, node, rate(Hz), state?, commit?}`, 응답 `{engine, ok, rate, state?, error?, suggest?}`. `suggest`(Hz)는 단위를 잘못 입력한 것으로 보일 때 추정한 값 |
 | POST | `sequence` | 노드의 클럭을 설정하는 레지스터 쓰기 순서. 요청 `{chip, node, state?, path?}`(`path`는 주소 맵 번호), 응답은 `src/shared/types.ts`의 `RegisterSequence` |
+| GET | `memory-map/<chip>` | 클럭 레지스터 블록의 이름, 크기, 주소 맵별 시작 주소. 시뮬레이터가 없으면 `400` |
+| POST | `memory-export` | 설정에 해당하는 레지스터 값. 요청 `{chip, state}`, 응답 `{map, registers, notes}` (`registers`는 블록별 `[오프셋, 값]` 목록) |
+| POST | `memory-import` | 레지스터 값에 해당하는 설정. 요청 `{chip, state, words: [[주소, 값]...], path?}`, 응답 `{ok, path, used, ignored, state, changes, notes, error?}`. `path`(주소 맵)가 없으면 주소가 가장 많이 맞는 것을 고릅니다 |
 | POST | `pll` | PLL 내부 설정(`params`)이나 확산 스펙트럼(`spread`: `freq` Hz, `depth` ppm)을 바꿨을 때의 주파수와 저장할 전체 설정. `src/shared/types.ts`의 `PllResult` 참고 |
 | POST | `preset` | `chips/defaults/<driver>/<preset>/`를 라이브러리에 적용한 UI 상태. 요청 `{chip, preset, state?}`, 응답 `{preset, state, changes}` (`changes`는 이전 `state` 대비) |
 | GET | `projects` | 저장된 프로젝트 목록 (`name`, `chip`, `modified`). 자동 저장 파일은 제외 |

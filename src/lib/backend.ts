@@ -10,6 +10,9 @@ import type {
     ChipResponse,
     EvalResult,
     Layout,
+    MemoryExport,
+    MemoryImport,
+    MemoryMap,
     PllParams,
     PllResult,
     PllSpread,
@@ -22,11 +25,20 @@ import type {
     SaveResult,
     Solution,
     State,
+    Word,
 } from '../shared/types';
 import { ChipNotFound, ChipStore, validName } from './chip-loader';
 import { listChipPresets, loadPresetMeta, presetPath } from './sim-defaults';
 import { decodeRegister, defaultState, evaluate, normalizeState } from './clock-model';
-import { driverPll, DriverStore, driverRate, evaluateWithDriver, OpenResult } from './driver';
+import {
+    type DriverSession,
+    driverPll,
+    DriverStore,
+    driverRate,
+    evaluateWithDriver,
+    OpenResult,
+} from './driver';
+import { exportMemory, importMemory } from './memory-image';
 import { stateChanges } from '../shared/state-diff';
 import { parseLayout, serializeLayout } from './layout-xml';
 import { registerSequence } from './register-sequence';
@@ -319,6 +331,45 @@ export function createBackend(config: BackendConfig): Request {
         });
     };
 
+    /** The simulator of a chip; memory images are not possible without. */
+    const simulatorOf = (chip: Chip): DriverSession => {
+        const { session, why } = openSession(chip);
+        return session ?? fail(400, why || 'needs the chipset simulator');
+    };
+
+    const getMemoryMap = (name: string): MemoryMap => simulatorOf(getChip(name)).memoryMap();
+
+    const postMemoryExport = (body: Body): MemoryExport => {
+        if (!isObject(body) || typeof body.chip !== 'string' || !isObject(body.state)) {
+            fail(400, 'bad request');
+        }
+        const chip = getChip(body.chip);
+        return exportMemory(chip, simulatorOf(chip), body.state);
+    };
+
+    const isWord = (word: unknown): word is Word =>
+        Array.isArray(word) &&
+        word.length === 2 &&
+        word.every((x) => Number.isSafeInteger(x) && x >= 0) &&
+        word[0] % 4 === 0 &&
+        word[1] <= 0xffffffff;
+
+    const postMemoryImport = (body: Body): MemoryImport => {
+        if (
+            !isObject(body) ||
+            typeof body.chip !== 'string' ||
+            !isObject(body.state) ||
+            !Array.isArray(body.words) ||
+            !body.words.every(isWord) ||
+            !(body.path === undefined || Number.isInteger(body.path))
+        ) {
+            fail(400, 'bad request');
+        }
+        const chip = getChip(body.chip);
+        const path = body.path as number | undefined;
+        return importMemory(chip, simulatorOf(chip), body.state, body.words, path);
+    };
+
     const postSequence = (body: Body): RegisterSequence => {
         const valid =
             isObject(body) &&
@@ -494,6 +545,9 @@ export function createBackend(config: BackendConfig): Request {
         'POST pll': (_, body) => postPll(body),
         'POST sequence': (_, body) => postSequence(body),
         'POST preset': (_, body) => postPreset(body),
+        'GET memory-map': getMemoryMap,
+        'POST memory-export': (_, body) => postMemoryExport(body),
+        'POST memory-import': (_, body) => postMemoryImport(body),
 
         'GET projects': listProjects,
         'GET project': named((name) => openProject(projectFile(name), name), isProjectName),

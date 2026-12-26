@@ -18,6 +18,8 @@ import type {
     EvalResult,
     Issue,
     Limit,
+    MemoryBlock,
+    MemoryMap,
     PllField,
     PllInfo,
     PllParams,
@@ -56,10 +58,14 @@ export type OpenResult =
 /** One register write as the library lists it. */
 export type RegWrite = Omit<RegisterStep, 'mask' | 'wait'>;
 
+/** A rate every PLL can make (Hz). */
+const PROBE_RATE = 1e9;
+
 /** One loaded clk_sim library, addressed by the node ids of a chip description. */
 export class DriverSession {
     readonly name: string;
     private shared: Map<string, Set<string>> | null = null;
+    private registers?: Set<number>[];
 
     constructor(private readonly sim: ClkSimSession) {
         this.name = sim.chipsetName;
@@ -224,6 +230,65 @@ export class DriverSession {
             }
             paths.push(info.alias ? `${info.name} (${info.alias})` : info.name);
         }
+    }
+
+    /** Where the clock registers are, in every address map. */
+    memoryMap(): MemoryMap {
+        const paths = this.mmioPaths();
+        const blocks = this.sim.sfrBlocks().map(([id, size]): MemoryBlock => {
+            const [, info] = this.sim.getSfrBlockInfo(id);
+            const bases = paths.map((_, path) => {
+                const [status, base] = this.sim.getSfrBase(id, path);
+                if (status !== CLK_SIM_OK) {
+                    throw new BadRequest('the simulator library is too old for memory images');
+                }
+                return base;
+            });
+            return { name: info.regMapName, title: info.title, size, bases };
+        });
+        return { paths, blocks };
+    }
+
+    /** `block`: index in the memory map. */
+    readRegister(block: number, offset: number): number {
+        return this.sim.readSfr(this.sim.sfrBlocks()[block][0], offset)[1];
+    }
+
+    writeRegister(block: number, offset: number, value: number): boolean {
+        const [status] = this.sim.writeSfr(this.sim.sfrBlocks()[block][0], offset, value);
+        return status === CLK_SIM_OK;
+    }
+
+    /** Offsets of the registers that hold settings, for every block of the memory map. */
+    clockRegisters(): Set<number>[] {
+        if (!this.registers) {
+            const blocks = this.sim.sfrBlocks();
+            const offsets = blocks.map(() => new Set<number>());
+            const collect = (): void => {
+                for (const name of this.sim.nodeNames()) {
+                    for (const w of this.sim.dumpNodeRegs(this.id(name), 0)[1] ?? []) {
+                        offsets[blocks.findIndex(([id]) => id === w.blockId)]?.add(w.offset);
+                    }
+                }
+            };
+            this.reset();
+            collect();
+            // some are only used while a clock runs, or not listed but written
+            for (const name of this.sim.nodeNames()) {
+                this.setRate(name, PROBE_RATE);
+                this.setEnable(name, true);
+            }
+            collect();
+            blocks.forEach(([, size], block) => {
+                for (let offset = 0; offset < size; offset += 4) {
+                    if (this.readRegister(block, offset) !== 0) {
+                        offsets[block].add(offset);
+                    }
+                }
+            });
+            this.registers = offsets;
+        }
+        return this.registers;
     }
 
     /** Writes that bring a clock and its inputs to their present settings, in order. */
@@ -399,7 +464,11 @@ export function applyState(
                     status === CLK_SIM_NODE &&
                     n.summary_rate !== undefined &&
                     Math.abs(hz - n.summary_rate) < 2;
-                if (!summaryOnly) {
+                // some PLLs take a ratio only, not a rate
+                const byRatio =
+                    session.setParams(hwOf(n), paramsOf(effective, n.id)) === CLK_SIM_OK &&
+                    Math.abs(session.getRate(hwOf(n))[1] - hz) <= 1;
+                if (!byRatio && !summaryOnly) {
                     reportRate(n, hz, status);
                 }
             } else if (hz === wantedRate(n)) {
@@ -498,6 +567,61 @@ export function applyState(
 }
 
 /** Read the settings back. Nodes the simulator cannot report keep the value in `effective`. */
+/**
+ * The settings that the registers hold. Clocks that are not set through registers keep the ones
+ * of `known`. Changes registers.
+ */
+export function readSettings(chip: Chip, session: DriverSession, known: State): State {
+    const out: State = { ...known };
+    for (const n of chip.nodes) {
+        const hw = hwOf(n);
+        if (n.type === 'divider') {
+            const [status, div] = session.getDiv(hw);
+            if (status === CLK_SIM_OK) {
+                out[n.id] = div;
+            }
+        } else if (n.type === 'gate') {
+            const [status, on] = session.getEnable(hw);
+            if (status === CLK_SIM_OK) {
+                out[n.id] = on;
+            }
+        } else if (n.type === 'pll') {
+            const [status, on] = session.getEnable(hw);
+            const [rateStatus, hz] = session.getRate(hw);
+            // some PLLs have no enable control
+            const off = status === CLK_SIM_OK && !on;
+            if (off) {
+                out[n.id] = 0;
+            } else if (rateStatus === CLK_SIM_OK && hz > 0) {
+                const fields = session.getPll(hw)?.fields ?? [];
+                const params = Object.fromEntries(fields.map((f) => [f.name, f.value]));
+                Object.assign(out, pllSettings(n.id, hz, params));
+            }
+        }
+    }
+
+    // The input of some muxes only shows in the rate (see getSource). Let every PLL run, at
+    // another rate than behind its divider.
+    const plls = new Set(chip.nodes.filter((n) => n.type === 'pll').map((n) => n.id));
+    for (const n of chip.nodes) {
+        if (n.type === 'pll') {
+            session.setRate(hwOf(n), PROBE_RATE);
+            session.setEnable(hwOf(n), true);
+        } else if (n.type === 'divider' && plls.has(n.in!)) {
+            session.setDiv(hwOf(n), 2);
+        }
+    }
+    for (const n of chip.nodes) {
+        if (n.type === 'mux') {
+            const [status, parent] = session.getSource(hwOf(n), known[n.id] as string);
+            if (status === CLK_SIM_OK && parent && n.inputs!.includes(parent)) {
+                out[n.id] = parent;
+            }
+        }
+    }
+    return out;
+}
+
 function readBack(chip: Chip, session: DriverSession, effective: State): State {
     const out: State = { ...effective };
     for (const n of chip.nodes) {

@@ -10,6 +10,7 @@ import { LAST_CHIP, loadChip } from './loader.js';
 import { initModal } from './modal.js';
 import { guardDirty, initProjects } from './projects.js';
 import { initPresets } from './presets.js';
+import { initMemory } from './memory-dialog.js';
 import { initSolver } from './solver-dialog.js';
 import { app } from './store.js';
 import { initTree } from './tree-view.js';
@@ -21,6 +22,7 @@ async function start(): Promise<void> {
     initProjects();
     initPresets(guardDirty);
     initSolver();
+    initMemory();
     initTree();
     initHistory();
     initLayoutEditing();
