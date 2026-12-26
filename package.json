@@ -11,6 +11,7 @@
     "chipgen": "npm run build:ts && node dist/node/tools/chipgen.js",
     "start": "npm run build:ts && electron .",
     "test": "npm run build:ts && node --test dist/node/test/*.test.js",
+    "test:gui": "npm run build:ts && node --test dist/node/gui/*.test.js",
     "lint": "eslint src && prettier --check .",
     "format": "prettier --write ."
   },
