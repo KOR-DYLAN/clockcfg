@@ -217,4 +217,6 @@ npm test
 - `pll` 노드: PLL 하나를 출력 주파수 하나로 나타냅니다. 칩셋 드라이버가 M/N 등 내부 값을 정하는 칩(clk_sim 칩)에서 씁니다. 내장 평가기와 솔버는 값을 그대로 출력으로 씁니다.
 - `driver`(`chip.yaml`): 사용할 칩셋 드라이버(clk_sim target) 이름. 자세한 내용은 [driver-api.md](driver-api.md).
 
+clk_sim 라이브러리에서 생성한 칩 정의(`npm run chipgen`, [driver-api.md](driver-api.md))는 직접 고치지 말고 다시 생성합니다.
+
 노드의 `"port": true|false`는 이 클럭을 쓰는 곳에 선 대신 이름표를 그릴지 정합니다(기본: source만 `true`).
