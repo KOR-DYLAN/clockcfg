@@ -1540,7 +1540,7 @@ tr[aria-expanded='false'] .twisty::before {
 .mbox .memtext {
     box-sizing: border-box;
     width: 100%;
-    height: 22vh;
+    height: 18vh;
     margin-bottom: 8px;
     resize: vertical;
     white-space: pre;
@@ -1569,11 +1569,14 @@ tr[aria-expanded='false'] .twisty::before {
     margin-top: 8px;
 }
 .memchanges {
-    max-height: 26vh;
-    margin: 4px 0;
-    padding-left: 18px;
+    height: 26vh;
+    margin: 6px 0;
     overflow: auto;
     font-size: 12px;
+}
+.memchanges ul {
+    margin: 0;
+    padding-left: 18px;
 }
 .mbox .memkeep {
     margin-right: auto;
