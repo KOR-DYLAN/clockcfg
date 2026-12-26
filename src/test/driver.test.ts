@@ -16,15 +16,8 @@ import {
 import { ROOT } from '../lib/paths';
 import { loadChip } from '../lib/chip-loader';
 import { defaultState } from '../lib/clock-model';
-import {
-    driverPll,
-    driverRate,
-    DriverSession,
-    DriverStore,
-    evaluateWithDriver,
-    pllRatesOf,
-    rateNode,
-} from '../lib/driver';
+import { driverPll, driverRate, evaluateWithDriver, pllRatesOf, rateNode } from '../lib/driver';
+import { DriverSession, DriverStore } from '../lib/driver-session';
 import { exportMemory, importMemory } from '../lib/memory-image';
 import type { Word } from '../shared/types';
 import { BadRequest, solve } from '../lib/solver';

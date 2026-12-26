@@ -23,7 +23,7 @@
 | 평가기 | `src/lib/clock-model.ts` | 칩 정의와 상태로 주파수·오류·레지스터를 계산. I/O 없음 |
 | 솔버 | `src/lib/solver.ts` | 목표 주파수를 만족하는 설정 탐색([solver.md](solver.md)) |
 | 칩 로더 | `src/lib/chip-loader.ts` | `chips/<칩>/`의 YAML을 합치고 검증, 파일이 바뀌면 다시 읽음 |
-| 드라이버 호스트 | `src/lib/driver.ts`, `src/lib/clk-sim.ts`, `native/clk_sim_addon.c` | clk_sim 라이브러리 로드와 호출([driver-api.md](driver-api.md)). 애드온은 함수 표와 프로세스 전역 lock만 노출함 |
+| 드라이버 호스트 | `src/lib/driver*.ts`, `src/lib/clk-sim.ts`, `native/clk_sim_addon.c` | clk_sim 라이브러리 로드와 호출([driver-api.md](driver-api.md)). 애드온은 함수 표와 프로세스 전역 lock만 노출함 |
 | 클럭 구조 | `src/shared/structure.ts` | PLL 셀, 클럭 묶음을 노드의 종류와 연결로 판단. 생성기와 화면이 같이 씀 |
 | 레지스터 순서 | `src/lib/register-sequence.ts`, `src/shared/register-format.ts` | 클럭 설정에 필요한 레지스터 쓰기 순서와 도구별 표기 |
 | 칩 정의 생성 | `src/tools/chipgen.ts`, `src/tools/chipgen/` | clk_sim 라이브러리에서 `chips/<칩>/` 생성 |

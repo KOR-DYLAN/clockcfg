@@ -6,7 +6,9 @@ import { stateChanges } from '../shared/state-diff';
 import type { Chip, MemoryExport, MemoryImport, MemoryMap, State, Word } from '../shared/types';
 import { CLK_SIM_OK } from './clk-sim';
 import { normalizeState } from './clock-model';
-import { applyState, type DriverSession, hwOf, readSettings } from './driver';
+import { applyState } from './driver-apply';
+import { readSettings } from './driver-read';
+import { type DriverSession, hwOf } from './driver-session';
 import { BadRequest } from './solver';
 
 /** Clocks that are named in a note before it says "and more". */
