@@ -240,6 +240,8 @@ export interface RegisterStep {
     mask?: number;
     /** Time to wait before the next write, in us. */
     wait?: number;
+    /** What the writes of this clock change, in words. */
+    change?: string;
 }
 
 /** One block of clock registers. */
@@ -284,9 +286,10 @@ export interface MemoryImport {
 
 export interface RegisterSequence {
     ok: boolean;
-    clock: string;
+    /** The one clock that is set; not for a change of the whole configuration. */
+    clock?: string;
     /** Rate of the clock afterwards, in Hz. */
-    rate: number;
+    rate?: number;
     /** Names of the address maps; the request takes an index. */
     paths: string[];
     steps: RegisterStep[];

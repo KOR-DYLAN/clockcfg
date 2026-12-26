@@ -5,12 +5,13 @@ import * as path from 'node:path';
 import { loadChip } from '../lib/chip-loader';
 import { ClkSimStore, listClkSimTargets } from '../lib/clk-sim';
 import { defaultState } from '../lib/clock-model';
-import { DriverStore, hwOf } from '../lib/driver';
+import { DriverStore, evaluateWithDriver, hwOf } from '../lib/driver';
+import { exportMemory } from '../lib/memory-image';
 import { DEFAULT_PREBUILT_LIB_DIR } from '../lib/clk-sim';
 import { ROOT } from '../lib/paths';
-import { registerSequence } from '../lib/register-sequence';
+import { changeSequence, registerSequence } from '../lib/register-sequence';
 import { formatSequence, SEQUENCE_FORMATS, tokenize } from '../shared/register-format';
-import type { RegisterStep } from '../shared/types';
+import type { Chip, RegisterStep, State } from '../shared/types';
 
 const drivers = new DriverStore(DEFAULT_PREBUILT_LIB_DIR);
 const libraries = new ClkSimStore();
@@ -70,6 +71,86 @@ for (const name of listClkSimTargets()) {
                 assert.equal(used & mask, 0, `${clock} overlaps its neighbours`);
                 used |= mask;
             }
+        }
+    });
+}
+
+/** Other settings, the same ones for the same seed. */
+function varied(chip: Chip, state: State, freq: Record<string, number>, seed: number): State {
+    let x = seed;
+    const random = (n: number): number => {
+        x = (x * 48271) % 0x7fffffff;
+        return x % n;
+    };
+    const out = { ...state };
+    for (const n of chip.nodes) {
+        const value = state[n.id];
+        if (random(5) > 0) {
+            continue;
+        }
+        if (n.type === 'gate') {
+            out[n.id] = !value;
+        } else if (n.type === 'divider' && n.range) {
+            out[n.id] = 1 + random(Math.min(16, n.range[1]));
+        } else if (n.type === 'mux') {
+            const running = n.inputs!.filter((i) => freq[i] > 0);
+            out[n.id] = running[random(running.length)] ?? value;
+        } else if (n.type === 'pll' && Number(value) > 0) {
+            out[n.id] = [Number(value) / 2, 1e9, 0][random(3)];
+        }
+    }
+    return out;
+}
+
+for (const name of listClkSimTargets()) {
+    test(`${name}: a change sequence leads from one configuration to another`, () => {
+        const chip = loadChip(chipsDir, name);
+        const session = drivers.open(name).session!;
+        const sim = libraries.open(name).session!;
+        const blocks = new Map(
+            sim.sfrBlocks().map(([id]) => [sim.getSfrBlockInfo(id)[1].regMapName, id]),
+        );
+        const base = defaultState(chip);
+        const { freq } = evaluateWithDriver(chip, session, base);
+        assert.deepEqual(changeSequence(chip, session, base, base).steps, []);
+
+        for (let seed = 1; seed <= 6; seed++) {
+            const other = varied(chip, base, freq, seed);
+            const [from, to] = seed % 2 ? [base, other] : [other, base];
+            const { steps, notes } = changeSequence(chip, session, from, to);
+            assert.ok(steps.length > 0);
+            assert.ok(!notes.some((n) => n.startsWith('Not complete')), notes[0]);
+
+            // on a simulator that has the registers of the first one
+            const load = (state: State): Map<number, number> => {
+                const { map, registers } = exportMemory(chip, session, state);
+                const memory = new Map<number, number>();
+                sim.reset();
+                for (const n of chip.nodes.filter((n) => n.type === 'source' && n.range)) {
+                    sim.setRate(sim.idOf(hwOf(n))!, state[n.id] as number);
+                }
+                registers.forEach((words, block) =>
+                    words.forEach(([offset, value]) => {
+                        sim.writeSfr(blocks.get(map.blocks[block].name)!, offset, value);
+                        memory.set(map.blocks[block].bases[0] + offset, value);
+                    }),
+                );
+                return memory;
+            };
+            const clocks = [...new Set(chip.nodes.map(hwOf))].map((c) => sim.idOf(c)!);
+            const rates = (): string =>
+                clocks.map((id) => `${sim.getRate(id)[1]}/${sim.getEnable(id)[1]}`).join();
+            load(to);
+            const wanted = rates();
+            const memory = load(from);
+            for (const s of steps) {
+                const mask = s.mask ?? 0xffffffff;
+                const old = memory.get(s.address) ?? 0;
+                const value = ((old & ~mask) | (s.value & mask)) >>> 0;
+                memory.set(s.address, value);
+                sim.writeSfr(blocks.get(s.block)!, s.offset, value);
+            }
+            assert.equal(rates(), wanted, `seed ${seed}`);
         }
     });
 }

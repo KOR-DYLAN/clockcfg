@@ -44,7 +44,7 @@ import {
 import { exportMemory, importMemory } from './memory-image';
 import { stateChanges } from '../shared/state-diff';
 import { parseLayout, serializeLayout } from './layout-xml';
-import { registerSequence } from './register-sequence';
+import { changeSequence, registerSequence } from './register-sequence';
 import { BadRequest, solve } from './solver';
 
 export interface BackendConfig {
@@ -437,6 +437,25 @@ export function createBackend(config: BackendConfig): Request {
         return registerSequence(chip, session, body.state ?? {}, node, body.path as number);
     };
 
+    const postChange = (body: Body): RegisterSequence => {
+        const valid =
+            isObject(body) &&
+            typeof body.chip === 'string' &&
+            isObject(body.from) &&
+            isObject(body.to) &&
+            (body.path === undefined || Number.isInteger(body.path));
+        if (!valid) {
+            fail(400, 'bad request');
+        }
+        const chip = getChip(body.chip as string);
+        const { session, why } = openSession(chip);
+        if (!session) {
+            const error = why || 'needs the chipset simulator';
+            return { ok: false, paths: [], steps: [], notes: [], error };
+        }
+        return changeSequence(chip, session, body.from, body.to, body.path as number);
+    };
+
     /* ---- projects: saved settings of one chip ----------------------------------------------- */
 
     const listProjects = (): ProjectInfo[] => {
@@ -591,6 +610,7 @@ export function createBackend(config: BackendConfig): Request {
         'POST rate': (_, body) => postRate(body),
         'POST pll': (_, body) => postPll(body),
         'POST sequence': (_, body) => postSequence(body),
+        'POST change-sequence': (_, body) => postChange(body),
         'POST preset': (_, body) => postPreset(body),
         'GET memory-map': getMemoryMap,
         'POST memory-export': (_, body) => postMemoryExport(body),

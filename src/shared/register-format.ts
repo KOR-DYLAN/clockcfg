@@ -119,7 +119,7 @@ export function formatSequence(
 
     steps.forEach((step, i) => {
         if (step.clock !== steps[i - 1]?.clock) {
-            lines.push('', remark(`--- ${step.clock} ---`));
+            lines.push('', remark(`--- ${step.clock}${step.change ? `: ${step.change}` : ''} ---`));
         }
         const name = step.register === step.clock ? '' : step.register + ' ';
         lines.push(
