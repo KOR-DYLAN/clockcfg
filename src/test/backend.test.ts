@@ -132,6 +132,11 @@ test('without the driver the built-in model is used', () => {
     const rate = { chip: 'demo', node: 'SYSCLK', rate: 100e6, commit: true };
     const set = request('POST', 'rate', rate).body;
     assert.ok(set.ok && set.state.VCO);
+    // what it did, and only the determined rate without `commit`
+    assert.ok(set.runs && set.changes.length > 0 && !set.affected.includes('SYSCLK'));
+    const { state: applied, ...told } = set;
+    assert.ok(applied);
+    assert.deepEqual(request('POST', 'rate', { ...rate, commit: false }).body, told);
 
     const sequence = request('POST', 'sequence', { chip: 'demo', node: 'SYSCLK' }).body;
     assert.deepEqual([sequence.ok, sequence.steps], [false, []]);

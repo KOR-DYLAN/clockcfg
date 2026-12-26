@@ -1,11 +1,12 @@
 /*
  * "Solve": find settings for target frequencies.
  */
-import type { ClockNode, Solution, SolveResult, Value } from '../shared/types';
+import type { ClockNode, Solution, SolveResult } from '../shared/types';
 import { api } from './api.js';
+import { affectedLine, changesText } from './change-text.js';
 import { applyStateWithHighlight } from './controller.js';
 import { button, byId, html, option, setStatus } from './dom.js';
-import { formatError, formatHz, formatValue } from './format.js';
+import { formatError, formatHz } from './format.js';
 import { closeModal, openModal } from './modal.js';
 import { app, chip, limitOf, inputsOf, nodeById } from './store.js';
 
@@ -62,6 +63,7 @@ function targetChoices(): ClockNode[] {
 /** A clock name (with suggestions) and a frequency in MHz. */
 function targetRow(
     node: string,
+    mhz: number,
     currentMHz: (id: string) => number,
     onRemove: () => void,
 ): TargetRow {
@@ -77,7 +79,7 @@ function targetRow(
     input.type = 'number';
     input.step = 'any';
     input.min = '0';
-    input.value = String(currentMHz(node));
+    input.value = String(mhz);
     name.onchange = () => {
         if (nodeById(name.value.trim())) {
             input.value = String(currentMHz(name.value.trim()));
@@ -108,14 +110,6 @@ function applySolution(solution: Solution): void {
     );
 }
 
-/** The setting of a PLL is its rate. */
-const settingText = (id: string, value: Value | null): string =>
-    typeof value === 'number' && nodeById(id)?.type === 'pll'
-        ? value > 0
-            ? formatHz(value)
-            : 'off'
-        : formatValue(value);
-
 function solutionCard(solution: Solution): HTMLElement {
     const card = html('div', 'res');
     const exact = solution.error < 1e-9;
@@ -133,9 +127,7 @@ function solutionCard(solution: Solution): HTMLElement {
         reached.append(i ? '  ·  ' : '', html('b', '', t.node), ` ${formatHz(t.actual)}${wanted}`);
     });
 
-    const changes = solution.changes
-        .map((c) => `${c.id} ${settingText(c.id, c.from)} → ${settingText(c.id, c.to)}`)
-        .join(', ');
+    const changes = changesText(solution.changes);
     const summary = changes
         ? 'Changes: ' + changes
         : 'No changes needed: the current settings already do this.';
@@ -144,11 +136,7 @@ function solutionCard(solution: Solution): HTMLElement {
 
     const { affected } = solution;
     if (affected.length) {
-        const names = affected.slice(0, 6).join(', ') + (affected.length > 6 ? ', …' : '');
-        const count = `${affected.length} other running clock${affected.length > 1 ? 's' : ''}`;
-        const side = html('div', 'rl side', `Also changes ${count}: ${names}`);
-        side.title = affected.join('\n');
-        card.append(side);
+        card.append(affectedLine(affected, 'rl side'));
     }
     return card;
 }
@@ -199,7 +187,7 @@ function pinList(): { element: HTMLElement; checked(): string[] } {
     return { element, checked };
 }
 
-function fillDialog(body: HTMLElement): void {
+function fillDialog(body: HTMLElement, wanted?: Target): void {
     const choices = targetChoices();
     const allowed = new Set(choices.map((n) => n.id));
     const list = html('datalist');
@@ -212,8 +200,8 @@ function fillDialog(body: HTMLElement): void {
     const message = html('p', 'msg', '');
     const rows = new Set<TargetRow>();
 
-    const addRow = (node: ClockNode): void => {
-        const row: TargetRow = targetRow(node.id, currentMHz, () => {
+    const addRow = (node: ClockNode, mhz = currentMHz(node.id)): void => {
+        const row: TargetRow = targetRow(node.id, mhz, currentMHz, () => {
             rows.delete(row);
             row.element.remove();
         });
@@ -221,7 +209,12 @@ function fillDialog(body: HTMLElement): void {
         rowBox.appendChild(row.element);
     };
     if (choices.length) {
-        addRow(choices.find((n) => n.id === app.selected) ?? choices[0]);
+        const first = wanted && choices.find((n) => n.id === wanted.node);
+        if (first) {
+            addRow(first, MHz(wanted.freq));
+        } else {
+            addRow(choices.find((n) => n.id === app.selected) ?? choices[0]);
+        }
     }
 
     const add = button('Add target', () => {
@@ -272,6 +265,13 @@ function fillDialog(body: HTMLElement): void {
     body.append(list, rowBox, pins.element, actions, message, results);
 }
 
+/** Whether the search can be asked for a rate of this node. */
+export const canSolve = (id: string): boolean => targetChoices().some((n) => n.id === id);
+
+export function openSolver(wanted?: Target): void {
+    openModal('Solve for target frequencies', (body) => fillDialog(body, wanted), true);
+}
+
 export function initSolver(): void {
-    byId('solveBtn').onclick = () => openModal('Solve for target frequencies', fillDialog, true);
+    byId('solveBtn').onclick = () => openSolver();
 }

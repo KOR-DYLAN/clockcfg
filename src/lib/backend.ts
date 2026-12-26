@@ -29,6 +29,7 @@ import type {
 } from '../shared/types';
 import { ChipNotFound, ChipStore, validName } from './chip-loader';
 import { listChipPresets, loadPresetMeta, presetPath } from './sim-defaults';
+import { affectedClocks } from './affected';
 import { decodeRegister, defaultState, evaluate, normalizeState } from './clock-model';
 import {
     type DriverSession,
@@ -38,6 +39,7 @@ import {
     evaluateWithDriver,
     OpenResult,
     pllRatesOf,
+    rateNode,
 } from './driver';
 import { exportMemory, importMemory } from './memory-image';
 import { stateChanges } from '../shared/state-diff';
@@ -283,31 +285,64 @@ export function createBackend(config: BackendConfig): Request {
         const chip = getChip(chipName);
 
         const { session, why } = openSession(chip);
+        const before = normalizeState(chip, state).state;
+
+        /** Add what the settings `next` do; they are only handed out to be applied. */
+        const describe = (result: RateResult, next: State): RateResult => {
+            const targets = [node, ...(result.via ? [result.via] : [])];
+            const old = evaluateChip(chip, before);
+            const now = evaluateChip(chip, next);
+            const known = new Set(old.errors.map((e) => `${e.id} ${e.msg}`));
+            return {
+                ...result,
+                runs: now.freq[node] > 0,
+                changes: stateChanges(before, next),
+                affected: affectedClocks(chip, next, old.freq, now.freq, targets),
+                errors: now.errors.filter((e) => !known.has(`${e.id} ${e.msg}`)),
+                ...(commit && { state: next }),
+            };
+        };
+
         if (session) {
-            const result = driverRate(chip, session, state, node, Math.trunc(rate), commit);
-            return { engine: 'driver', driver: session.name, ...result };
+            const engine = { engine: 'driver' as const, driver: session.name };
+            const target = rateNode(chip, session, node, Math.trunc(rate));
+            if (target === undefined) {
+                const error = 'nothing on the way to this clock can change its rate';
+                return { ...engine, ok: false, rate: 0, error };
+            }
+            const via = target === node ? {} : { via: target };
+            const ask = (set: boolean) =>
+                driverRate(chip, session, state, target, Math.trunc(rate), set);
+            const { state: next, ...result } = ask(commit);
+            const settings = next ?? (result.ok ? ask(true).state : undefined);
+            const answer = { ...engine, ...result, ...via };
+            return settings ? describe(answer, settings) : answer;
         }
 
         // like the library: only the way to this node, no PLL or gate that others depend on
         const fixed = chip.nodes
             .filter((n) => (n.type === 'pll' || n.type === 'gate') && n.id !== node)
             .map((n) => n.id);
+        const isGate = chip.nodes.some((n) => n.id === node && n.type === 'gate');
         const solved = solve(chip, {
             targets: [{ node, freq: rate }],
             fixed,
-            state,
+            state: isGate ? { ...state, [node]: true } : state,
             max_solutions: 1,
         });
         // undefined when nothing reaches the rate
         const best: Solution | undefined = solved.solutions[0];
-        return {
+        const answer: RateResult = {
             engine: 'model',
             ok: !!best,
             rate: best ? best.freq[node] : 0,
             ...(why ? { driver_warning: why } : {}),
             ...(best ? {} : { error: 'no setting reaches this rate within the clock limits' }),
-            ...(best && commit ? { state: best.state } : {}),
         };
+        // the gate itself stays as it is
+        return best
+            ? describe(answer, isGate ? { ...best.state, [node]: before[node] } : best.state)
+            : answer;
     };
 
     const postPll = (body: Body): PllResult => {

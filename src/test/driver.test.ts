@@ -23,6 +23,7 @@ import {
     DriverStore,
     evaluateWithDriver,
     pllRatesOf,
+    rateNode,
 } from '../lib/driver';
 import { exportMemory, importMemory } from '../lib/memory-image';
 import type { Word } from '../shared/types';
@@ -341,5 +342,38 @@ test('Solve sets a PLL of an installed library to another rate', () => {
         assert.ok(r.solutions.length, `${name}: no answer`);
         assert.equal(verify(r.solutions[0].state).errors.length, 0);
         assert.ok(Math.abs(r.solutions[0].freq[pll.id] - freq) <= freq * 0.05);
+    }
+});
+
+test('the rate of a gate is set at the clock that decides it', () => {
+    for (const name of listClkSimTargets(libDir)) {
+        if (!fs.existsSync(path.join(chipsDir, name))) {
+            continue;
+        }
+        const chip = loadChip(chipsDir, name);
+        const session = open(name);
+        const st = defaultState(chip);
+        const now = evaluateWithDriver(chip, session, st).freq;
+        const gates = chip.nodes.filter((n) => n.type === 'gate' && now[n.id] > 0);
+        const step = Math.ceil(gates.length / 60);
+        let done = 0;
+        for (const gate of gates.filter((_, i) => i % step === 0)) {
+            const half = Math.round(now[gate.id] / 2);
+            const target = rateNode(chip, session, gate.id, half);
+            if (target === undefined) {
+                continue;
+            }
+            const set = driverRate(chip, session, st, target, half, true);
+            if (!set.ok) {
+                continue;
+            }
+            const after = evaluateWithDriver(chip, session, set.state).freq;
+            assert.ok(Math.abs(after[gate.id] - set.rate) <= 1, `${gate.id} by ${target}`);
+            done++;
+            if (target !== gate.id) {
+                assert.ok(!session.canSetRate(gate.id, half), gate.id);
+            }
+        }
+        assert.ok(done > 0, name);
     }
 });

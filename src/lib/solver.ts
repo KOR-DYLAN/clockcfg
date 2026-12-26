@@ -10,6 +10,7 @@ import type {
     State,
     Value,
 } from '../shared/types';
+import { affectedClocks } from './affected';
 import { defaultState, evaluate, normalizeState } from './clock-model';
 
 export class BadRequest extends Error {}
@@ -886,20 +887,8 @@ export function solve(
             return null;
         }
 
-        const onTheWay = new Set<number>();
-        for (const target of targets) {
-            for (let i = target.node; i >= 0 && !onTheWay.has(i);) {
-                onTheWay.add(i);
-                const node = model.nodes[i];
-                i = node.type === 'mux' ? node.ins[candidate.selection[i]] : node.in;
-            }
-        }
-        const affected = model.nodes
-            .filter(({ id }, i) => {
-                const before = now.freq[id];
-                return !onTheWay.has(i) && before > 0 && Math.abs(result.freq[id] - before) > 1;
-            })
-            .map(({ id }) => id);
+        const ids = reached.map((r) => r.node);
+        const affected = affectedClocks(chip, state, now.freq, result.freq, ids);
         return { state, freq: result.freq, changes, affected, targets: reached, error };
     };
 

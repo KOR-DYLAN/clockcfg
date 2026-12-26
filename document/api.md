@@ -13,7 +13,7 @@
 | POST | `evaluate` | 상태를 평가해 주파수·오류·레지스터 값을 반환 |
 | POST | `decode` | 레지스터 값을 노드 값 변경으로 변환 |
 | POST | `solve` | 목표 주파수를 만족하는 설정을 탐색 |
-| POST | `rate` | 노드 하나의 rate를 determine(`commit:false`) 또는 set(`commit:true`). 요청 `{chip, node, rate(Hz), state?, commit?}`, 응답 `{engine, ok, rate, state?, error?, suggest?}`. `suggest`(Hz)는 단위를 잘못 입력한 것으로 보일 때 추정한 값 |
+| POST | `rate` | 노드 하나의 rate를 determine(`commit:false`) 또는 set(`commit:true`). 요청 `{chip, node, rate(Hz), state?, commit?}`, 응답 `{engine, ok, rate, via?, runs?, changes?, affected?, errors?, state?, error?, suggest?}`. `via`는 노드가 입력을 통과만 시켜서 대신 설정한 상위 클럭, `runs`는 그 클럭이 실제로 도는지(게이트가 꺼져 있으면 `false`), `changes`는 바뀌는 설정, `affected`는 함께 바뀌는 다른 클럭, `errors`는 새로 생기는 오류. `state`는 `commit:true`일 때만 있음. `suggest`(Hz)는 단위를 잘못 입력한 것으로 보일 때 추정한 값 |
 | POST | `sequence` | 노드의 클럭을 설정하는 레지스터 쓰기 순서. 요청 `{chip, node, state?, path?}`(`path`는 주소 맵 번호), 응답은 `src/shared/types.ts`의 `RegisterSequence` |
 | GET | `memory-map/<chip>` | 클럭 레지스터 블록의 이름, 크기, 주소 맵별 시작 주소. 시뮬레이터가 없으면 `400` |
 | POST | `memory-export` | 설정에 해당하는 레지스터 값. 요청 `{chip, state}`, 응답 `{map, registers, notes}` (`registers`는 블록별 `[오프셋, 값]` 목록) |
