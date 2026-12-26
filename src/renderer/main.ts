@@ -11,6 +11,7 @@ import { initModal } from './modal.js';
 import { guardDirty, initProjects } from './projects.js';
 import { initPresets } from './presets.js';
 import { initMemory } from './memory-dialog.js';
+import { initErrorBadge } from './sidebar.js';
 import { initSolver } from './solver-dialog.js';
 import { app } from './store.js';
 import { initTree } from './tree-view.js';
@@ -23,6 +24,7 @@ async function start(): Promise<void> {
     initPresets(guardDirty);
     initSolver();
     initMemory();
+    initErrorBadge();
     initTree();
     initHistory();
     initLayoutEditing();

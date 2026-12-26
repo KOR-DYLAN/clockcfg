@@ -17,7 +17,7 @@ import { hex32 } from '../shared/register-format.js';
 import { api } from './api.js';
 import { applyStateWithHighlight } from './controller.js';
 import { button, byId, html, option, setStatus } from './dom.js';
-import { closeModal, openModal } from './modal.js';
+import { closeModal, keepOpen, openModal } from './modal.js';
 import { app, chip } from './store.js';
 
 const FORMAT_KEY = 'clockcfg.memoryFormat';
@@ -273,6 +273,16 @@ function fillLoad(body: HTMLElement, map: MemoryMap): void {
     };
 
     const actions = html('div', 'acts');
+    const reminder = html('span', 'memkeep', 'Not loaded yet: Apply, or Cancel to discard.');
+    reminder.setAttribute('role', 'alert');
+    keepOpen(() => {
+        const filled = paste.value.trim() !== '' || sources.length > 0;
+        if (filled) {
+            actions.prepend(reminder);
+            reminder.scrollIntoView({ block: 'nearest' });
+        }
+        return filled;
+    });
     actions.append(button('Cancel', closeModal), apply);
     body.append(intro, paste, bar, files, report, actions);
 }

@@ -36,6 +36,7 @@
             </span>
             <button id="solveBtn" title="Find settings for target frequencies">Solve</button>
             <span id="status" role="status"></span>
+            <button id="errorBadge" hidden></button>
         </header>
         <main>
             <div id="center">
@@ -103,12 +104,12 @@
             </div>
             <aside id="side">
                 <section id="detail" hidden></section>
+                <h2>Errors</h2>
+                <ul id="errors"></ul>
                 <h2>Summary</h2>
                 <dl id="summary"></dl>
                 <p id="engine" class="note"></p>
                 <ul id="notes"></ul>
-                <h2>Errors</h2>
-                <ul id="errors"></ul>
             </aside>
         </main>
         <div id="modal" hidden>
