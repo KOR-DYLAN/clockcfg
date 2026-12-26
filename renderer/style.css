@@ -680,6 +680,10 @@ main {
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
 }
+.suggest {
+    margin-top: 4px;
+    color: var(--fg);
+}
 .kv .calc {
     grid-column: 1 / -1;
     text-align: left;

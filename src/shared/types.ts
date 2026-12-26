@@ -152,6 +152,8 @@ export interface PresetApplyResult {
 export interface Issue {
     id: string;
     msg: string;
+    /** A rate in Hz that was probably meant, e.g. if Hz were entered for MHz. */
+    suggest?: number;
 }
 
 export interface FieldOption {
@@ -309,6 +311,8 @@ export interface RateResult {
     ok: boolean;
     rate: number;
     error?: string;
+    /** See `Issue`. */
+    suggest?: number;
     state?: State;
 }
 

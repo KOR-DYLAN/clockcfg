@@ -16,7 +16,13 @@ import {
 import { ROOT } from '../lib/paths';
 import { loadChip } from '../lib/chip-loader';
 import { defaultState } from '../lib/clock-model';
-import { driverPll, DriverSession, DriverStore, evaluateWithDriver } from '../lib/driver';
+import {
+    driverPll,
+    driverRate,
+    DriverSession,
+    DriverStore,
+    evaluateWithDriver,
+} from '../lib/driver';
 import { BadRequest } from '../lib/solver';
 import { registerSequence } from '../lib/register-sequence';
 import { pllSettings } from '../shared/pll-params';
@@ -166,6 +172,26 @@ for (const name of listClkSimTargets()) {
         }
     });
 
+    test(`${name}: a rate entered in the wrong unit is one error with a correction`, () => {
+        const chip = loadChip(chipsDir, name);
+        const session = open(name);
+        const st = defaultState(chip);
+        const usual = evaluateWithDriver(chip, session, st);
+        const plls = Object.keys(usual.pll!).filter((id) => Number(st[id]) > 0);
+        assert.ok(plls.length);
+        for (const id of plls) {
+            const hz = st[id] as number;
+            const wrong = evaluateWithDriver(chip, session, { ...st, [id]: hz * 1e6 });
+            assert.deepEqual(
+                wrong.errors.map((e) => [e.id, e.suggest]),
+                [[id, hz]],
+            );
+            assert.ok(wrong.pll![id], 'the ratio can still be set');
+            const rate = driverRate(chip, session, st, id, hz * 1e6, true);
+            assert.deepEqual([rate.ok, rate.suggest], [false, hz]);
+        }
+    });
+
     test(`${name}: the ratio of a PLL can be read and changed`, () => {
         const chip = loadChip(chipsDir, name);
         const session = open(name);
@@ -191,7 +217,10 @@ for (const name of listClkSimTargets()) {
 
         const bad = (params: PllParams) => driverPll(chip, session, st, id, { params });
         assert.match(bad({ nope: 1 }).error!, /no field/);
-        assert.match(bad({ [field]: max! + 1 }).error!, /refuses/);
+        assert.match(
+            bad({ [field]: max! + 1 }).error!,
+            /is not possible, only 0 to|not possible: /,
+        );
         assert.throws(() => driverPll(chip, session, st, 'nope', {}), BadRequest);
     });
 

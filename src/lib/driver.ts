@@ -29,6 +29,7 @@ import type {
 import { applyChipPresetDefaults, type GenLike } from './sim-defaults';
 import { paramsOf, pllSettings } from '../shared/pll-params';
 import { evaluateFromRates, normalizeState } from './clock-model';
+import { rateProblem, valueProblem } from './problems';
 import {
     CLK_SIM_CAP_ENABLE,
     CLK_SIM_NODE,
@@ -75,6 +76,14 @@ export class DriverSession {
     /** Status text of the library, e.g. "RANGE". */
     describe(status: number): string {
         return this.sim.statusString(status) || `status ${status}`;
+    }
+
+    /** Why a node refuses a rate. */
+    rateProblem(node: ClockNode, hz: number, status: number): Omit<Issue, 'id'> {
+        const [known, span] = this.sim.getRateRange(this.id(hwOf(node)));
+        const [min, max] = node.range ?? [0, 0];
+        const usable = known === CLK_SIM_OK && span.max > 0 ? span : { min, max };
+        return rateProblem(hz, usable, this.describe(status));
     }
 
     private id(name: string): number {
@@ -141,8 +150,8 @@ export class DriverSession {
 
     /**
      * The settings inside a PLL, undefined if the library does not report any. A PLL that is off
-     * has them too, so that it can be set; they may be all zeros. One that runs without a ratio
-     * is not controlled through them.
+     * or was refused its rate has them too, so that it can be set; they may be all zeros. One that
+     * always runs without a ratio is not controlled through them.
      */
     getPll(name: string): PllInfo | undefined {
         const id = this.id(name);
@@ -154,9 +163,14 @@ export class DriverSession {
                 return { name, group, value, min, max };
             });
         const ratio = fields.filter((f) => f.group === 'ratio');
+        if (!ratio.length) {
+            return undefined;
+        }
         if (ratio.every((f) => f.value === 0)) {
             const canBeOff = this.sim.getNodeInfo(id)[1].caps & CLK_SIM_CAP_ENABLE;
-            if (!ratio.length || !canBeOff || this.getEnable(name)[1]) {
+            const [status, hz] = this.getRate(name);
+            const runs = this.getEnable(name)[1] && status === CLK_SIM_OK && hz > 0;
+            if (!canBeOff || runs) {
                 return undefined;
             }
         }
@@ -306,18 +320,22 @@ export function applyState(
     chip: Chip,
     session: DriverSession,
     effective: State,
-    errors: Issue[],
+    errors: DriverIssue[],
 ): void {
-    const report = (node: ClockNode, operation: string, status: number): void => {
-        errors.push({ id: node.id, msg: `simulator ${operation}: ${session.describe(status)}` });
+    const report = (node: ClockNode, what: string, status: number): void => {
+        errors.push({ id: node.id, msg: `${what}: ${session.describe(status)}` });
+    };
+    const reportRate = (node: ClockNode, hz: number, status: number): void => {
+        errors.push({ id: node.id, ...session.rateProblem(node, hz, status) });
     };
 
     session.reset();
     for (const n of chip.nodes) {
         if (n.type === 'source' && n.range && effective[n.id] !== undefined) {
-            const status = session.setRate(hwOf(n), Math.round(asNumber(effective[n.id], 0)));
+            const hz = Math.round(asNumber(effective[n.id], 0));
+            const status = session.setRate(hwOf(n), hz);
             if (status !== CLK_SIM_OK) {
-                report(n, 'set_rate', status);
+                reportRate(n, hz, status);
             }
         }
     }
@@ -348,7 +366,7 @@ export function applyState(
         session.setRate(hw, hz);
         const status = session.setParams(hw, pick('spread'));
         if (status !== CLK_SIM_OK) {
-            report(n, 'spread spectrum', status);
+            report(n, 'spread spectrum is not possible', status);
         }
     };
     const setPll = (n: ClockNode, hz: number): void => {
@@ -356,7 +374,7 @@ export function applyState(
         // some PLLs have no enable control; they are only configured through set_rate
         const noEnable = enable === CLK_SIM_NODE || enable === CLK_SIM_NOTSUP;
         if (enable !== CLK_SIM_OK && !noEnable) {
-            report(n, 'set_enable', enable);
+            report(n, `cannot be switched ${hz > 0 ? 'on' : 'off'}`, enable);
         } else if (hz > 0) {
             const status = session.setRate(hwOf(n), hz);
             if (status !== CLK_SIM_OK) {
@@ -365,7 +383,7 @@ export function applyState(
                     n.summary_rate !== undefined &&
                     Math.abs(hz - n.summary_rate) < 2;
                 if (!summaryOnly) {
-                    report(n, 'set_rate', status);
+                    reportRate(n, hz, status);
                 }
             } else if (hz === wantedRate(n)) {
                 setPllParams(n, hz);
@@ -407,7 +425,12 @@ export function applyState(
             }
             const status = session.setDiv(hwOf(n), div);
             if (status !== CLK_SIM_OK && final) {
-                report(n, 'div_set_value', status);
+                const problem = valueProblem(n, div);
+                if (problem) {
+                    errors.push({ id: n.id, ...problem });
+                } else {
+                    report(n, `cannot divide by ${div}`, status);
+                }
             }
         }
     };
@@ -417,7 +440,12 @@ export function applyState(
         for (const n of refused) {
             const status = setMux(n);
             if (status !== CLK_SIM_OK) {
-                report(n, 'set_parent', status);
+                const input = effective[n.id] as string;
+                errors.push({
+                    id: n.id,
+                    msg: `cannot use ${input}: ${session.describe(status)}`,
+                    follows: input,
+                });
             }
         }
         setDividers(true);
@@ -430,7 +458,7 @@ export function applyState(
             const on = typeof v === 'boolean' ? v : !!n.default;
             const status = session.setEnable(hwOf(n), on);
             if (status !== CLK_SIM_OK) {
-                report(n, 'set_enable', status);
+                report(n, `cannot be switched ${on ? 'on' : 'off'}`, status);
             }
         }
     };
@@ -507,7 +535,7 @@ function readRates(
     chip: Chip,
     session: DriverSession,
     state: State,
-    errors: Issue[],
+    errors: DriverIssue[],
     maskGated = true,
 ): Map<string, number> {
     const freq = new Map<string, number>();
@@ -519,7 +547,8 @@ function readRates(
         }
         const [status, hz] = session.getRate(hwOf(n));
         if (status !== CLK_SIM_OK) {
-            errors.push({ id: n.id, msg: 'simulator get_rate: ' + session.describe(status) });
+            const msg = 'no clock: ' + session.describe(status);
+            errors.push({ id: n.id, msg, follows: n.id });
         }
         let rate = status === CLK_SIM_OK ? hz : 0;
         const pllWant = n.type === 'pll' ? Math.round(asNumber(state[n.id], 0)) : 0;
@@ -587,6 +616,36 @@ function differences(wanted: State, actual: State): Issue[] {
     return notes;
 }
 
+/** An error that may only be the result of one at `follows` or before it. */
+type DriverIssue = Issue & { follows?: string };
+
+/**
+ * One wrong setting stops all clocks behind it, and each of them fails in the simulator. Keeps
+ * only the causes.
+ */
+function causes(chip: Chip, state: State, errors: DriverIssue[]): Issue[] {
+    const byId = new Map(chip.nodes.map((n) => [n.id, n]));
+    const own = new Set(errors.filter((e) => e.follows === undefined).map((e) => e.id));
+    const failing = new Set(errors.map((e) => e.id));
+    const inputOf = (id: string): string | undefined => {
+        const n = byId.get(id);
+        return n?.type === 'mux' ? String(state[id] ?? n.default) : n?.in;
+    };
+    const isResult = ({ id, follows }: DriverIssue): boolean => {
+        const seen = new Set<string>();
+        for (let at = follows; at !== undefined && !seen.has(at); at = inputOf(at)) {
+            seen.add(at);
+            if (own.has(at) || (at !== id && failing.has(at))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return errors
+        .filter((e) => e.follows === undefined || !isResult(e))
+        .map(({ id, msg, suggest }) => ({ id, msg, ...(suggest !== undefined && { suggest }) }));
+}
+
 /** Nodes of the chip description that the library does not know. */
 function unknownNodes(chip: Chip, session: DriverSession): Issue[] {
     return chip.nodes
@@ -607,7 +666,7 @@ export function evaluateWithDriver(chip: Chip, session: DriverSession, state: un
     }
 
     return session.exclusive(() => {
-        const errors: Issue[] = [];
+        const errors: DriverIssue[] = [];
         applyState(chip, session, effective, errors);
         const actual = readBack(chip, session, effective);
         const freq = readRates(chip, session, actual, errors);
@@ -620,7 +679,7 @@ export function evaluateWithDriver(chip: Chip, session: DriverSession, state: un
         }
         const freqHw = readRates(chip, session, actual, [], false);
         return {
-            ...evaluateFromRates(chip, effective, freq, errors),
+            ...evaluateFromRates(chip, effective, freq, causes(chip, effective, errors)),
             freq_hw: Object.fromEntries(freqHw),
             pll,
             engine: 'driver',
@@ -659,6 +718,12 @@ export function driverPll(
         if (wrong) {
             return failed(`this PLL has no field '${wrong}'`);
         }
+        for (const { name, min, max } of fields) {
+            const value = params[name];
+            if (value !== undefined && (value < (min ?? value) || value > (max ?? value))) {
+                return failed(`${value} is not possible, only ${min} to ${max}`);
+            }
+        }
         let status = CLK_SIM_OK;
         if (Object.keys(params).length) {
             status = session.setParams(hw, params);
@@ -667,13 +732,13 @@ export function driverPll(
             status = session.setSpread(hw, change.spread);
         }
         if (status !== CLK_SIM_OK) {
-            return failed(`the simulator refuses these values (${session.describe(status)})`);
+            return failed('not possible: ' + session.describe(status));
         }
         // without an enable control it runs already
         session.setEnable(hw, true);
         const [rateStatus, rate] = session.getRate(hw);
         if (rateStatus !== CLK_SIM_OK || !(rate > 0)) {
-            return failed('get_rate: ' + session.describe(rateStatus));
+            return failed('no clock: ' + session.describe(rateStatus));
         }
         const now = session.getPll(hw)?.fields ?? [];
         return { ok: true, rate, params: Object.fromEntries(now.map((f) => [f.name, f.value])) };
@@ -684,6 +749,7 @@ export interface DriverRate {
     ok: boolean;
     rate: number;
     error?: string;
+    suggest?: number;
     state?: State;
 }
 
@@ -709,24 +775,28 @@ export function driverRate(
         return failed(missing[0].msg);
     }
     const effective = normalizeState(chip, state).state;
+    const refused = (status: number): DriverRate => {
+        const { msg, suggest } = session.rateProblem(target, rate, status);
+        return { ...failed(msg), suggest };
+    };
 
     return session.exclusive(() => {
         applyState(chip, session, effective, []);
         if (!commit) {
             const [status, hz] = session.determineRate(node, rate);
             if (status !== CLK_SIM_OK) {
-                return failed('determine_rate: ' + session.describe(status));
+                return refused(status);
             }
             return { ok: true, rate: hz };
         }
 
         const setStatus = session.setRate(node, rate);
         if (setStatus !== CLK_SIM_OK) {
-            return failed('set_rate: ' + session.describe(setStatus));
+            return refused(setStatus);
         }
         const [getStatus, hz] = session.getRate(node);
         if (getStatus !== CLK_SIM_OK) {
-            return failed('get_rate failed after set_rate');
+            return failed('no clock: ' + session.describe(getStatus));
         }
         return { ok: true, rate: hz, state: readBack(chip, session, effective) };
     });

@@ -2,6 +2,7 @@
  * Clock tree evaluation core. Pure functions: no I/O.
  */
 import { parseParamKey } from '../shared/pll-params';
+import { formatHz, valueProblem } from './problems';
 import type {
     Chip,
     ClockNode,
@@ -18,19 +19,6 @@ import type {
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 const nodeMap = (chip: Chip): Map<string, ClockNode> => new Map(chip.nodes.map((n) => [n.id, n]));
-
-/** Number for a message: at most 6 significant digits. */
-const short = (x: number): string => String(Number(x.toPrecision(6)));
-
-function formatHz(hz: number): string {
-    if (hz >= 1e6) {
-        return `${short(hz / 1e6)} MHz`;
-    }
-    if (hz >= 1e3) {
-        return `${short(hz / 1e3)} kHz`;
-    }
-    return `${short(hz)} Hz`;
-}
 
 /** A node's output must stay inside its "limit". An off clock (0 Hz) is not checked. */
 function checkLimit(node: ClockNode, out: number, errors: Issue[]): void {
@@ -268,18 +256,15 @@ export function decodeRegister(chip: Chip, registerId: string, value: number): D
 /* ---- evaluation ----------------------------------------------------------------------------- */
 
 /** Range and allowed-value checks on the settings themselves. */
-function checkSettings(chip: Chip, state: State, errors: Issue[]): void {
+function checkSettings(chip: Chip, state: State, errors: Issue[], refused: Set<string>): void {
     for (const n of chip.nodes) {
         const v = state[n.id];
         if (!isNumber(v)) {
             continue;
         }
-        if (n.range && (v < n.range[0] || v > n.range[1])) {
-            const [min, max] = n.range;
-            errors.push({ id: n.id, msg: `value ${short(v)} out of range [${min}, ${max}]` });
-        }
-        if (n.values && !n.values.includes(v)) {
-            errors.push({ id: n.id, msg: 'value not allowed' });
+        const problem = valueProblem(n, v);
+        if (problem && !refused.has(n.id)) {
+            errors.push({ id: n.id, ...problem });
         }
     }
 }
@@ -308,8 +293,9 @@ function assemble(
     freq: Map<string, number>,
     errors: Issue[],
     fatal: string,
+    refused = new Set<string>(),
 ): EvalResult {
-    checkSettings(chip, state, errors);
+    checkSettings(chip, state, errors, refused);
 
     const result: EvalResult = {
         ...(fatal && { fatal }),
@@ -450,5 +436,6 @@ export function evaluateFromRates(
             checkLimit(n, hz, errors);
         }
     }
-    return assemble(chip, state, freq, errors, '');
+    // what the simulator says about a setting is not said again
+    return assemble(chip, state, freq, errors, '', new Set(extraErrors.map((e) => e.id)));
 }

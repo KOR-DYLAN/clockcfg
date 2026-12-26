@@ -158,6 +158,9 @@ function stepOf(
                 return step(hz > 0 && hz === fin ? 'bypass' : 'stop', FIN);
             }
             const info = result.pll?.[id];
+            if (!(hz > 0)) {
+                return step('stop', FIN);
+            }
             if (!info?.formula) {
                 return step('fixed');
             }

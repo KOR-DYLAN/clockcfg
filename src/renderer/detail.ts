@@ -1,10 +1,17 @@
 /*
  * Panel of the selected node: its values, clock limits, "set rate", port toggle and registers.
  */
-import type { ClockNode, DecodeResult, FieldView, RateResult, RegisterView } from '../shared/types';
+import type {
+    ClockNode,
+    DecodeResult,
+    FieldView,
+    Issue,
+    RateResult,
+    RegisterView,
+} from '../shared/types';
 import { calculate, formatFormula, rateSteps } from '../shared/rate-formula.js';
 import { api } from './api.js';
-import { applyChanges, evaluate, paint } from './controller.js';
+import { applyChanges, commitValue, evaluate, paint } from './controller.js';
 import { build, setSelected, showSheet } from './diagram.js';
 import { button, byId, html, option, setStatus, svgRoot, isTyping } from './dom.js';
 import { formatClock, formatHex, formatHz } from './format.js';
@@ -152,7 +159,7 @@ export function updateDetail(): void {
         const percent = limit?.max && hz ? `${((hz / limit.max) * 100).toFixed(1)} % of max` : '';
         live.usage.textContent = percent;
     }
-    live.status.textContent = [...messages].join('; ');
+    updateStatus(node, result.errors);
     const label = live.status.previousElementSibling as HTMLElement;
     label.hidden = live.status.hidden = messages.size === 0;
 
@@ -162,6 +169,27 @@ export function updateDetail(): void {
             updateRegister(widgets, register);
         }
     }
+}
+
+/** What is wrong with the node; a button corrects a rate that was entered in the wrong unit. */
+function updateStatus(node: ClockNode, errors: Issue[]): void {
+    const own = errors.filter((e) => e.id === node.id);
+    const lines: HTMLElement[] = [...new Set(own.map((e) => e.msg))].map((msg) =>
+        html('div', '', msg),
+    );
+    const suggest = own.find((e) => e.suggest !== undefined)?.suggest;
+    if (suggest !== undefined) {
+        lines.push(suggestion(suggest, () => commitValue(node.id, suggest)));
+    }
+    live.status.replaceChildren(...lines);
+}
+
+function suggestion(hz: number, onUse: () => void): HTMLElement {
+    const use = button(`Use ${formatHz(hz)}`, onUse);
+    use.title = 'The field is in MHz';
+    const box = html('div', 'suggest', 'Entered in Hz or kHz? ');
+    box.append(use);
+    return box;
 }
 
 /** Text with exponents (`2^3`) raised. */
@@ -191,7 +219,8 @@ function updateCalculation(node: ClockNode): void {
         parts.push(mathText('formula', `Fout = ${formatFormula(own.formula, names)}`));
     }
     if (stoppedBy !== undefined) {
-        parts.push(html('div', '', `no clock: ${stoppedBy} is off`));
+        const failed = result.errors.some((e) => e.id === stoppedBy);
+        parts.push(html('div', '', `no clock: ${stoppedBy} ${failed ? 'has an error' : 'is off'}`));
     } else if (text && own.kind !== 'source') {
         parts.push(mathText('numbers', `= ${text}`));
         if (text !== formatHz(hz)) {
@@ -325,6 +354,15 @@ function buildRateRow(node: ClockNode): HTMLElement {
             });
             if (!result.ok) {
                 show(result.error || 'cannot reach this rate', true);
+                const { suggest } = result;
+                if (suggest !== undefined) {
+                    message.append(
+                        suggestion(suggest, () => {
+                            input.value = String(suggest / 1e6);
+                            void run(commit);
+                        }),
+                    );
+                }
             } else if (commit) {
                 applyChanges(result.state!);
                 show(`Set: ${formatHz(result.rate)}`);

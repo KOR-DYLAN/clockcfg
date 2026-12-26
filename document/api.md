@@ -13,7 +13,7 @@
 | POST | `evaluate` | 상태를 평가해 주파수·오류·레지스터 값을 반환 |
 | POST | `decode` | 레지스터 값을 노드 값 변경으로 변환 |
 | POST | `solve` | 목표 주파수를 만족하는 설정을 탐색 |
-| POST | `rate` | 노드 하나의 rate를 determine(`commit:false`) 또는 set(`commit:true`). 요청 `{chip, node, rate(Hz), state?, commit?}`, 응답 `{engine, ok, rate, state?, error?}` |
+| POST | `rate` | 노드 하나의 rate를 determine(`commit:false`) 또는 set(`commit:true`). 요청 `{chip, node, rate(Hz), state?, commit?}`, 응답 `{engine, ok, rate, state?, error?, suggest?}`. `suggest`(Hz)는 단위를 잘못 입력한 것으로 보일 때 추정한 값 |
 | POST | `sequence` | 노드의 클럭을 설정하는 레지스터 쓰기 순서. 요청 `{chip, node, state?, path?}`(`path`는 주소 맵 번호), 응답은 `src/shared/types.ts`의 `RegisterSequence` |
 | POST | `pll` | PLL 내부 설정(`params`)이나 확산 스펙트럼(`spread`: `freq` Hz, `depth` ppm)을 바꿨을 때의 주파수와 저장할 전체 설정. `src/shared/types.ts`의 `PllResult` 참고 |
 | POST | `preset` | `chips/defaults/<driver>/<preset>/`를 라이브러리에 적용한 UI 상태. 요청 `{chip, preset, state?}`, 응답 `{preset, state, changes}` (`changes`는 이전 `state` 대비) |
