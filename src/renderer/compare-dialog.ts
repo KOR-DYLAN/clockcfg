@@ -19,6 +19,7 @@ import { showSheet } from './diagram.js';
 import { button, byId, html, option, setStatus } from './dom.js';
 import { formatClock } from './format.js';
 import { closeModal, openModal } from './modal.js';
+import { openChangeSequence } from './sequence-dialog.js';
 import { app, chip, nodeById, sheetOf } from './store.js';
 
 /** Rows of a table; the filter finds the others. */
@@ -278,7 +279,7 @@ function fillDialog(
             message.textContent = text;
             message.className = isError ? 'msg bad' : 'msg';
         };
-        useAll.hidden = copy.disabled = true;
+        useAll.hidden = copy.disabled = sequence.disabled = true;
         try {
             const [a, b] = await Promise.all([left, right].map((s) => sideOf(byKey.get(s.value)!)));
             if (current !== run) {
@@ -306,6 +307,7 @@ function fillDialog(
             useAll.title = `Take all settings of ${name} into the current ones`;
         }
         copy.disabled = !sides;
+        sequence.disabled = !nodes;
         show(view);
     };
 
@@ -345,8 +347,18 @@ function fillDialog(
             });
     });
     copy.title = 'All differences as a table for a spreadsheet';
+    const sequence = button('Register sequence…', () => {
+        const [a, b] = names();
+        openChangeSequence(
+            { name: a, state: sides!.a.state },
+            { name: b, state: sides!.b.state },
+            () => void openCompare(),
+        );
+    });
+    sequence.title = 'Register writes that lead from the left settings to the right ones';
+    sequence.hidden = chip().engine.kind !== 'driver';
     const actions = html('div', 'acts');
-    actions.append(button('Close', closeModal), copy, useAll);
+    actions.append(button('Close', closeModal), copy, sequence, useAll);
     body.append(pick, message, bar, list, actions);
     void update();
 }

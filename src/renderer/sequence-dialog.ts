@@ -1,7 +1,8 @@
 /*
- * "Register sequence": the register writes that set the clock of a node, as text for a tool.
+ * "Register sequence": the register writes that set the clock of a node, or that lead from one
+ * configuration to another, as text for a tool.
  */
-import type { ClockNode, RegisterSequence } from '../shared/types';
+import type { ClockNode, RegisterSequence, State } from '../shared/types';
 import { formatSequence, SEQUENCE_FORMATS, tokenize } from '../shared/register-format.js';
 import { api } from './api.js';
 import { button, html, option } from './dom.js';
@@ -45,9 +46,16 @@ function codeView(): HTMLElement {
     return view;
 }
 
-function fillDialog(body: HTMLElement, node: ClockNode): void {
-    // the settings at the time of opening
-    const request = { chip: app.chipName, state: structuredClone(app.state), node: node.id };
+interface Request {
+    route: string;
+    body: Record<string, unknown>;
+    /** What the writes do, for the first comment line. */
+    title(sequence: RegisterSequence): string;
+    /** More buttons before "Close". */
+    back?: () => void;
+}
+
+function fillDialog(body: HTMLElement, request: Request): void {
     let sequence: RegisterSequence | undefined;
     /** Clocks the user left out. */
     const skipped = new Set<string>();
@@ -91,7 +99,7 @@ function fillDialog(body: HTMLElement, node: ClockNode): void {
         }
         const steps = sequence.steps.filter((s) => !skipped.has(s.clock));
         const left = [...skipped];
-        const title = [`${app.chipName}: ${sequence.clock} = ${formatHz(sequence.rate)}`];
+        const title = [`${app.chipName}: ${request.title(sequence)}`];
         if (sequence.paths.length > 1) {
             title.push(`address map: ${sequence.paths[+map.value]}`);
         }
@@ -109,8 +117,8 @@ function fillDialog(body: HTMLElement, node: ClockNode): void {
 
     const load = async (): Promise<void> => {
         try {
-            sequence = await api<RegisterSequence>('sequence', 'POST', {
-                ...request,
+            sequence = await api<RegisterSequence>(request.route, 'POST', {
+                ...request.body,
                 path: +map.value || 0,
             });
         } catch (e) {
@@ -121,6 +129,9 @@ function fillDialog(body: HTMLElement, node: ClockNode): void {
         if (!map.options.length) {
             map.append(...sequence.paths.map((name, i) => option(i, name)));
             map.hidden = sequence.paths.length < 2;
+        }
+        if (sequence.ok && !sequence.steps.length) {
+            sequence = { ...sequence, ok: false, error: 'No register has to change.' };
         }
         const names = [...new Set(sequence.steps.map((s) => s.clock))];
         clocks.replaceChildren(
@@ -164,6 +175,9 @@ function fillDialog(body: HTMLElement, node: ClockNode): void {
             });
     });
     const actions = html('div', 'acts');
+    if (request.back) {
+        actions.append(button('Back', request.back));
+    }
     actions.append(button('Close', closeModal), copy);
     body.append(bar, clocks, text, hint, notes, actions);
     show();
@@ -171,5 +185,34 @@ function fillDialog(body: HTMLElement, node: ClockNode): void {
 }
 
 export function openSequence(node: ClockNode): void {
-    openModal(`Register sequence: ${node.hw ?? node.id}`, (body) => fillDialog(body, node), true);
+    const request: Request = {
+        route: 'sequence',
+        // the settings at the time of opening
+        body: { chip: app.chipName, state: structuredClone(app.state), node: node.id },
+        title: ({ clock, rate }) => `${clock} = ${formatHz(rate ?? 0)}`,
+    };
+    openModal(
+        `Register sequence: ${node.hw ?? node.id}`,
+        (body) => fillDialog(body, request),
+        true,
+    );
+}
+
+/** The writes that take a running chip from one configuration to another. */
+export function openChangeSequence(
+    from: { name: string; state: State },
+    to: { name: string; state: State },
+    back: () => void,
+): void {
+    const request: Request = {
+        route: 'change-sequence',
+        body: { chip: app.chipName, from: from.state, to: to.state },
+        title: () => `from "${from.name}" to "${to.name}"`,
+        back,
+    };
+    openModal(
+        `Register sequence: ${from.name} → ${to.name}`,
+        (body) => fillDialog(body, request),
+        true,
+    );
 }
