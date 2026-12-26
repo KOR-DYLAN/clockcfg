@@ -26,6 +26,8 @@
 | determine-rate | `determine_rate` | 상태를 바꾸지 않고 도달 가능한 rate (`POST rate`, commit 없음) |
 | enable | `set_enable`, `get_enable` | PLL 켜기/끄기, gate |
 | mux | `set_parent`, `get_parent` | 입력 선택 |
+| 레지스터 순서 | `dump_node_regs`, `format_reg_detail`, `get_mmio_path_info` | `POST sequence` |
+| PLL 비율 | `pll_get_config`, `pll_set_config` | 비율 표시, `POST pll`(비율 → 주파수) |
 | div | `div_set_value`, `div_get_value` | 분주기. 칩 YAML 값은 분주비(raw + 1)이고 라이브러리에는 raw를 씁니다 |
 
 ## 규칙
@@ -76,11 +78,31 @@
 
 그 뒤 설정을 다시 읽어(`readBack`) 요청과 비교하고, 모든 노드에 `get_rate`를 부른 뒤 같은 결과 조립 코드(`evaluateFromRates`)를 통과시킵니다. 따라서 오류, 레지스터 표시는 내장 평가기 모드와 동일합니다.
 
+## 칩 정의 생성 (chipgen)
+
+`chips/<target>/`은 라이브러리에서 생성합니다. 직접 고치지 말고 다시 생성합니다.
+
+```
+npm run chipgen                             # 라이브러리가 있는 모든 칩
+npm run chipgen -- <target>                 # 하나만. prebuilt/lib/<platform>-<arch>에서 읽어 chips/에 씀
+npm run chipgen -- <target> --lib-dir <dir> --out <dir>
+```
+
+- 노드, 연결, mux 입력, 분주기 범위(raw 값 탐색), PLL 최대 rate를 라이브러리에서 읽습니다.
+- 기본값은 라이브러리의 reset 상태입니다. 설정할 수 없는 reset raw 값(예: 0)은 가장 가까운 허용 값으로 바꿉니다.
+- 코드는 `src/tools/chipgen/`의 세 단계입니다: `read-tree.ts`(라이브러리 읽기), `sheets.ts`(시트와 묶음), `layout.ts`(배치). **칩셋 이름, 블록 이름, 클럭 이름을 조건으로 쓰지 않습니다.** 새 칩셋도 코드 수정 없이 같은 규칙을 거치고, `layout-smoke.test.ts`가 소스에 칩 이름이 없는지 검사합니다.
+- 시트는 SFR block별로 나눕니다. 120개 노드보다 큰 block은 소스·PLL, 클럭 계열별, gate 시트로 나눕니다. 계열은 이름의 단어에서 찾습니다: 공통 앞부분을 뺀 첫 단어가 같으면(숫자는 무시) 한 계열입니다. 이어진 클럭(mux → 분주기 → gate)은 갈라지지 않습니다.
+- 시트 안에서는 소스, PLL, 소스 분주기, 클럭 계열, gate(입력 클럭별) 띠로 나누고, 띠 안에서는 같은 폭의 열에 맞춰 놓습니다. 띠는 시트 파일의 `groups`로 쓰입니다.
+- PLL의 분주기는 PLL 아래에 들여 놓습니다.
+- `port: true`가 되는 클럭: PLL, PLL이나 소스를 바로 나누는 분주기, 사용하는 곳이 4개보다 많은 클럭(같은 block의 gate만 12개 이하로 쓰면 제외), 선이 다른 노드를 지나가게 되는 클럭.
+- 레지스터와 노드 한계(`limit`)는 생성하지 않습니다.
+
 ## 새 칩셋 추가하기
 
 1. 시뮬레이터에서 빌드한 `libclk_sim_<target>.so`를 `prebuilt/lib/<platform>-<arch>/`에 넣습니다(아래 참고). ABI가 바뀌었다면 `prebuilt/include/clk_sim.h`도 함께 교체합니다.
-2. `chips/<target>/`에 칩 정의를 만들고 `chip.yaml`에 `driver: <target>`을 적습니다([clock-model.md](clock-model.md)).
-3. 기본 상태를 평가해 오류와 note가 없는지 확인합니다.
+2. `npm run chipgen -- <target>`으로 `chips/<target>/`을 생성합니다. 코드 수정은 필요 없습니다.
+3. `.prettierignore`에 생성 디렉터리를 추가합니다.
+4. `src/test/driver.test.ts`처럼 기본 상태를 평가해 오류와 note가 없는지 확인합니다.
 
 ## 라이브러리 빌드와 교체
 
@@ -99,3 +121,12 @@ mkdir -p "$dir" && cp "$SIM_DIST"/lib/* "$dir"/
 ## 알려진 한계
 
 - EXTERNAL 노드의 입력 범위 `[0, 2 GHz]`는 라이브러리에서 읽은 값이 아니라 정한 값입니다.
+
+## 레지스터 설정 순서
+
+쓰기 목록과 순서는 라이브러리의 `dump_node_regs`가 정합니다. clockcfg는 실제 보드용 스크립트에 필요한 것만 더합니다(`src/lib/register-sequence.ts`). 칩셋별 표는 없습니다.
+
+- **대기 시간**: 라이브러리는 대기를 알려 주지 않습니다. PLL 쓰기 뒤에는 `3000 x 기준 분주비 / 기준 클럭`을 기다립니다. 지금 있는 드라이버들의 lock 시간 중 가장 긴 값과 같습니다. 그 밖에는 1 us입니다. ms 단위 도구에서는 PLL 대기를 1 ms 단위로 올리고 1 us는 생략합니다.
+- **공유 레지스터**: 여러 클럭의 설정이 같이 있는 레지스터(예: gate mask)는 자기 비트만 바꾸는 read-modify-write로 출력합니다. 비트는 시뮬레이터에서 그 설정만 바꿔 보고 달라진 곳으로 찾습니다.
+- **한계**: 드라이버는 lock 비트와 busy 비트를 읽어 확인하지만 출력된 순서는 시간만 기다립니다. 공유하지 않는 레지스터는 32비트 전체를 쓰는데, 시뮬레이터의 레지스터는 0에서 시작하므로 드라이버가 다루지 않는 비트는 0이 됩니다(칩의 reset 값과 다를 수 있음).
+- **검증**: `register-sequence.test.ts`가 출력된 순서를 초기화한 시뮬레이터에 그대로 써서 같은 주파수가 나오는지 확인합니다.
