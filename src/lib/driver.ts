@@ -29,7 +29,7 @@ import {
     CLK_SIM_NODE,
     CLK_SIM_NOTSUP,
     CLK_SIM_OK,
-    type ClkSimPllConfig,
+    CLK_SIM_PARAM_F_RATIO,
     ClkSimSession,
     ClkSimStore,
     DEFAULT_CLK_SIM_ADDON,
@@ -135,26 +135,24 @@ export class DriverSession {
 
     /** The ratio of a PLL, undefined if the library does not report one. */
     getRatio(name: string): PllRatio | undefined {
-        const [status, config] = this.sim.pllGetConfig(this.id(name));
+        const [status, params] = this.sim.getParams(this.id(name));
         if (status !== CLK_SIM_OK) {
             return undefined;
         }
-        const ratio: PllRatio = {};
-        for (const field of RATIO_FIELDS) {
-            const value = config[field];
-            if (value !== undefined) {
-                ratio[field] = value;
-            }
-        }
+        const ratio: PllRatio = Object.fromEntries(
+            params.filter((p) => p.flags & CLK_SIM_PARAM_F_RATIO).map((p) => [p.name, p.value]),
+        );
         return Object.values(ratio).some((v) => v !== 0) ? ratio : undefined;
     }
 
     setRatio(name: string, ratio: PllRatio): number {
-        const id = this.id(name);
-        const [status, config] = this.sim.pllGetConfig(id);
-        return status === CLK_SIM_OK
-            ? this.sim.pllSetConfig(id, { ...config, ...ratio })[0]
-            : status;
+        return this.sim.setParams(this.id(name), ratio);
+    }
+
+    /** Time (us) until a clock is stable after its registers were written. */
+    settleTime(name: string): number | undefined {
+        const [status, us] = this.sim.getSettleTime(this.id(name));
+        return status === CLK_SIM_OK ? us : undefined;
     }
 
     /** The address maps of the chipset: the same register differs per bus master. */
@@ -232,17 +230,6 @@ export class DriverSession {
         });
     }
 }
-
-/** The fields of a PLL configuration that set its rate; a PLL has those of its kind. */
-const RATIO_FIELDS = [
-    'mult',
-    'indiv',
-    'outshift',
-    'fine',
-    'outdiv1',
-    'outdiv2',
-    'frac',
-] as const satisfies (keyof ClkSimPllConfig)[];
 
 class DriverError extends Error {}
 

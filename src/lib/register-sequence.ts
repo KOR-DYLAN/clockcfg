@@ -9,26 +9,11 @@ import { normalizeState } from './clock-model';
 import { applyState, type DriverSession, hwOf, type RegWrite } from './driver';
 import { BadRequest } from './solver';
 
-/**
- * Lock time of a PLL in cycles of its reference clock behind the reference divider: the longest
- * one of common PLLs (fractional ones; integer PLLs need a few hundred).
- */
-const LOCK_CYCLES = 3000;
-/** For a PLL whose ratio or reference clock is unknown. */
-const DEFAULT_LOCK_US = 1000;
-/** Between other writes: switches and dividers take a few cycles to follow. */
-const SETTLE_US = 1;
+/** Wait after a write if the library does not tell the time. */
+const DEFAULT_SETTLE_US = 1000;
 
 /** Highest divider bit that is tried when looking for the bits of a divider. */
 const DIVIDER_BITS = 16;
-
-function lockTime(session: DriverSession, pll: string): number {
-    const ratio = session.getRatio(pll);
-    const divider = ratio?.indiv;
-    const input = session.getParent(pll);
-    const hz = input === undefined ? 0 : session.getRate(input)[1];
-    return divider && hz > 0 ? Math.ceil((LOCK_CYCLES * divider * 1e6) / hz) : DEFAULT_LOCK_US;
-}
 
 /**
  * The bits of `clock` in a register it shares with `other`: change the setting and see what
@@ -167,12 +152,11 @@ export function registerSequence(
         }
 
         const rate = session.getRate(clock)[1];
-        const waits = new Map([...plls].map((p) => [p, 0]));
+        const waits = new Map<string, number>();
         const steps = writes.map((w): RegisterStep => {
-            if (waits.get(w.clock) === 0) {
-                waits.set(w.clock, lockTime(session, w.clock));
-            }
-            return { ...w, wait: waits.get(w.clock) ?? SETTLE_US };
+            const wait = waits.get(w.clock) ?? session.settleTime(w.clock) ?? DEFAULT_SETTLE_US;
+            waits.set(w.clock, wait);
+            return { ...w, wait };
         });
 
         // last, because looking for the bits changes the settings

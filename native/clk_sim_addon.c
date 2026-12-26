@@ -9,6 +9,7 @@
  */
 #define NAPI_VERSION 8
 #include <node_api.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +34,7 @@ static pthread_mutex_t sim_lock = PTHREAD_MUTEX_INITIALIZER;
 #define MAX_PARENTS  64u
 #define MAX_REG_WRITES 256u
 #define REG_DETAIL_BUF 512u
+#define MAX_PARAMS 64u
 
 #define THROW(env, msg)                                                                            \
     do {                                                                                           \
@@ -108,14 +110,6 @@ static double prop_double(napi_env env, napi_value obj, const char *key) {
     return get_double(env, v);
 }
 
-static uint32_t prop_u32(napi_env env, napi_value obj, const char *key) {
-    napi_value v;
-    if (napi_get_named_property(env, obj, key, &v) != napi_ok) {
-        return 0;
-    }
-    return get_u32(env, v);
-}
-
 static const clk_sim_api_t *get_api(napi_env env, napi_value v) {
     void *p = 0;
     if (napi_get_value_external(env, v, &p) != napi_ok || !p) {
@@ -124,31 +118,30 @@ static const clk_sim_api_t *get_api(napi_env env, napi_value v) {
     return (const clk_sim_api_t *)p;
 }
 
+/* A library that was built with an older header has a shorter function table. */
+#define HAS(api, fn)                                                                               \
+    ((api)->struct_size >= offsetof(clk_sim_api_t, fn) + sizeof((api)->fn) && (api)->fn)
 #define NEED(api, fn)                                                                              \
-    if (!(api)->fn)                                                                                \
+    if (!HAS(api, fn))                                                                             \
     return result(env, CLK_SIM_NOTSUP, 0)
 
-/* load(filePath, target, prefix) -> { handle, abi, expected, chipsetName } */
+/* load(filePath, target) -> { handle, abi, expected, chipsetName } */
 static napi_value load(napi_env env, napi_callback_info info) {
-    size_t argc = 3, len = 0;
-    napi_value argv[3], out, handle;
+    size_t argc = 2, len = 0;
+    napi_value argv[2], out, handle;
     char target[128];
-    char prefix[64];
-    char sym[208];
+    char sym[192];
     const clk_sim_api_t *api;
     clk_sim_get_api_fn_t entry = 0;
 
     napi_get_cb_info(env, info, &argc, argv, 0, 0);
-    if (argc < 3) {
-        THROW(env, "load(filePath, target, prefix) expects 3 arguments");
+    if (argc < 2) {
+        THROW(env, "load(filePath, target) expects 2 arguments");
     }
     if (napi_get_value_string_utf8(env, argv[1], target, sizeof target, &len) != napi_ok || len == 0) {
         THROW(env, "target name expected");
     }
-    if (napi_get_value_string_utf8(env, argv[2], prefix, sizeof prefix, &len) != napi_ok || len == 0) {
-        THROW(env, "prefix expected");
-    }
-    snprintf(sym, sizeof sym, "%s_%s_get_api", prefix, target);
+    snprintf(sym, sizeof sym, "clk_sim_%s_get_api", target);
 
 #ifdef _WIN32
     {
@@ -301,10 +294,9 @@ static napi_value get_node_info(napi_env env, napi_callback_info info) {
     rc = api->get_node_info(get_u32(env, argv[1]), &ni);
     napi_create_object(env, &obj);
     set_str(env, obj, "name", ni.name);
-    set_u32(env, obj, "kind", ni.kind);
+    set_u32(env, obj, "caps", ni.caps);
     set_u32(env, obj, "blockId", ni.block_id);
     set_u32(env, obj, "numParents", ni.num_parents);
-    set_u32(env, obj, "pllFormat", ni.pll_format);
     set_u32(env, obj, "isReserved", ni.is_reserved);
     return result(env, rc, obj);
 }
@@ -488,148 +480,97 @@ static napi_value get_enable(napi_env env, napi_callback_info info) {
     return result(env, rc, v);
 }
 
-static napi_value pll_set_config(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value argv[3];
-    const clk_sim_api_t *api;
-    clk_sim_pll_config_t cfg;
-    napi_get_cb_info(env, info, &argc, argv, 0, 0);
-    api = argc >= 3 ? get_api(env, argv[0]) : 0;
-    if (!api) {
-        THROW(env, "bad call");
-    }
-    NEED(api, pll_set_config);
-    memset(&cfg, 0, sizeof cfg);
-    cfg.format = prop_u32(env, argv[2], "format");
-    if (cfg.format == CLK_SIM_PLL_TYPE_A) {
-        cfg.u.type_a.mult = (int64_t)prop_double(env, argv[2], "mult");
-        cfg.u.type_a.indiv = (int64_t)prop_double(env, argv[2], "indiv");
-        cfg.u.type_a.outshift = (int64_t)prop_double(env, argv[2], "outshift");
-        cfg.u.type_a.bypass = (uint8_t)prop_u32(env, argv[2], "bypass");
-        cfg.u.type_a.select = (uint8_t)prop_u32(env, argv[2], "select");
-    } else if (cfg.format == CLK_SIM_PLL_TYPE_B) {
-        cfg.u.type_b.mult = (int64_t)prop_double(env, argv[2], "mult");
-        cfg.u.type_b.indiv = (int64_t)prop_double(env, argv[2], "indiv");
-        cfg.u.type_b.outshift = (int64_t)prop_double(env, argv[2], "outshift");
-        cfg.u.type_b.fine = (int64_t)prop_double(env, argv[2], "fine");
-        cfg.u.type_b.bypass = (uint8_t)prop_u32(env, argv[2], "bypass");
-        cfg.u.type_b.select = (uint8_t)prop_u32(env, argv[2], "select");
-        cfg.u.type_b.spread_en = (uint8_t)prop_u32(env, argv[2], "spreadEn");
-        cfg.u.type_b.spread_mode = (uint8_t)prop_u32(env, argv[2], "spreadMode");
-        cfg.u.type_b.spread_freq = (uint8_t)prop_u32(env, argv[2], "spreadFreq");
-        cfg.u.type_b.spread_rate = (uint8_t)prop_u32(env, argv[2], "spreadRate");
-    } else if (cfg.format == CLK_SIM_PLL_TYPE_C) {
-        cfg.u.type_c.mult = (int64_t)prop_double(env, argv[2], "mult");
-        cfg.u.type_c.indiv = (int64_t)prop_double(env, argv[2], "indiv");
-        cfg.u.type_c.outdiv1 = (int64_t)prop_double(env, argv[2], "outdiv1");
-        cfg.u.type_c.outdiv2 = (int64_t)prop_double(env, argv[2], "outdiv2");
-        cfg.u.type_c.frac = (int64_t)prop_double(env, argv[2], "frac");
-        cfg.u.type_c.bypass = (uint8_t)prop_u32(env, argv[2], "bypass");
-        cfg.u.type_c.select = (uint8_t)prop_u32(env, argv[2], "select");
-        cfg.u.type_c.spread_en = (uint8_t)prop_u32(env, argv[2], "spreadEn");
-        cfg.u.type_c.spread_mode = (uint8_t)prop_u32(env, argv[2], "spreadMode");
-        cfg.u.type_c.spread_freq = (uint8_t)prop_u32(env, argv[2], "spreadFreq");
-        cfg.u.type_c.spread_rate = (uint8_t)prop_u32(env, argv[2], "spreadRate");
-    }
-    return result(env, api->pll_set_config(get_u32(env, argv[1]), &cfg), 0);
-}
-
-static napi_value pll_get_config(napi_env env, napi_callback_info info) {
+static napi_value get_rate_range(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value argv[2], obj;
     const clk_sim_api_t *api;
-    clk_sim_pll_config_t cfg;
+    int64_t min = 0, max = 0;
     int32_t rc;
     napi_get_cb_info(env, info, &argc, argv, 0, 0);
     api = argc >= 2 ? get_api(env, argv[0]) : 0;
     if (!api) {
         THROW(env, "bad call");
     }
-    NEED(api, pll_get_config);
-    memset(&cfg, 0, sizeof cfg);
-    rc = api->pll_get_config(get_u32(env, argv[1]), &cfg);
+    NEED(api, get_rate_range);
+    rc = api->get_rate_range(get_u32(env, argv[1]), &min, &max);
     napi_create_object(env, &obj);
-    set_u32(env, obj, "format", cfg.format);
-    if (cfg.format == CLK_SIM_PLL_TYPE_A) {
-        set_i64(env, obj, "mult", cfg.u.type_a.mult);
-        set_i64(env, obj, "indiv", cfg.u.type_a.indiv);
-        set_i64(env, obj, "outshift", cfg.u.type_a.outshift);
-        set_u32(env, obj, "bypass", cfg.u.type_a.bypass);
-        set_u32(env, obj, "select", cfg.u.type_a.select);
-    } else if (cfg.format == CLK_SIM_PLL_TYPE_B) {
-        set_i64(env, obj, "mult", cfg.u.type_b.mult);
-        set_i64(env, obj, "indiv", cfg.u.type_b.indiv);
-        set_i64(env, obj, "outshift", cfg.u.type_b.outshift);
-        set_i64(env, obj, "fine", cfg.u.type_b.fine);
-        set_u32(env, obj, "bypass", cfg.u.type_b.bypass);
-        set_u32(env, obj, "select", cfg.u.type_b.select);
-        set_u32(env, obj, "spreadEn", cfg.u.type_b.spread_en);
-        set_u32(env, obj, "spreadMode", cfg.u.type_b.spread_mode);
-        set_u32(env, obj, "spreadFreq", cfg.u.type_b.spread_freq);
-        set_u32(env, obj, "spreadRate", cfg.u.type_b.spread_rate);
-    } else if (cfg.format == CLK_SIM_PLL_TYPE_C) {
-        set_i64(env, obj, "mult", cfg.u.type_c.mult);
-        set_i64(env, obj, "indiv", cfg.u.type_c.indiv);
-        set_i64(env, obj, "outdiv1", cfg.u.type_c.outdiv1);
-        set_i64(env, obj, "outdiv2", cfg.u.type_c.outdiv2);
-        set_i64(env, obj, "frac", cfg.u.type_c.frac);
-        set_u32(env, obj, "bypass", cfg.u.type_c.bypass);
-        set_u32(env, obj, "select", cfg.u.type_c.select);
-        set_u32(env, obj, "spreadEn", cfg.u.type_c.spread_en);
-        set_u32(env, obj, "spreadMode", cfg.u.type_c.spread_mode);
-        set_u32(env, obj, "spreadFreq", cfg.u.type_c.spread_freq);
-        set_u32(env, obj, "spreadRate", cfg.u.type_c.spread_rate);
-    }
+    set_i64(env, obj, "min", min);
+    set_i64(env, obj, "max", max);
     return result(env, rc, obj);
 }
 
-static napi_value pll_set_spread(napi_env env, napi_callback_info info) {
-    size_t argc = 5;
-    napi_value argv[5];
-    const clk_sim_api_t *api;
-    napi_get_cb_info(env, info, &argc, argv, 0, 0);
-    api = argc >= 5 ? get_api(env, argv[0]) : 0;
-    if (!api) {
-        THROW(env, "bad call");
-    }
-    NEED(api, pll_set_spread);
-    return result(env,
-                  api->pll_set_spread(get_u32(env, argv[1]), get_u32(env, argv[2]),
-                                    get_u32(env, argv[3]), get_u32(env, argv[4])),
-                  0);
-}
-
-static napi_value pll_get_min_rate(napi_env env, napi_callback_info info) {
+/* getParams(handle, node) -> [status, [{ name, flags, value }]] */
+static napi_value get_params(napi_env env, napi_callback_info info) {
     size_t argc = 2;
-    napi_value argv[2], v;
+    napi_value argv[2], arr, item;
     const clk_sim_api_t *api;
-    int64_t hz = 0;
+    int64_t values[MAX_PARAMS] = {0};
+    uint32_t node, count = 0, i;
     int32_t rc;
     napi_get_cb_info(env, info, &argc, argv, 0, 0);
     api = argc >= 2 ? get_api(env, argv[0]) : 0;
     if (!api) {
         THROW(env, "bad call");
     }
-    NEED(api, pll_get_min_rate);
-    rc = api->pll_get_min_rate(get_u32(env, argv[1]), &hz);
-    napi_create_double(env, (double)hz, &v);
-    return result(env, rc, v);
+    NEED(api, get_num_params);
+    NEED(api, get_param_info);
+    NEED(api, get_params);
+    node = get_u32(env, argv[1]);
+    napi_create_array(env, &arr);
+    rc = api->get_num_params(node, &count);
+    if (rc != CLK_SIM_OK || count == 0) {
+        return result(env, rc, arr);
+    }
+    if (count > MAX_PARAMS) {
+        return result(env, CLK_SIM_NOTSUP, arr);
+    }
+    rc = api->get_params(node, values, count);
+    for (i = 0; rc == CLK_SIM_OK && i < count; ++i) {
+        clk_sim_param_info_t pi = {0};
+        rc = api->get_param_info(node, i, &pi);
+        napi_create_object(env, &item);
+        set_str(env, item, "name", pi.name);
+        set_u32(env, item, "flags", pi.flags);
+        set_i64(env, item, "value", values[i]);
+        napi_set_element(env, arr, i, item);
+    }
+    return result(env, rc, arr);
 }
 
-static napi_value pll_get_max_rate(napi_env env, napi_callback_info info) {
+/* setParams(handle, node, values) in the order of getParams() */
+static napi_value set_params(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3], elem;
+    const clk_sim_api_t *api;
+    int64_t values[MAX_PARAMS];
+    uint32_t count = 0, i;
+    napi_get_cb_info(env, info, &argc, argv, 0, 0);
+    api = argc >= 3 ? get_api(env, argv[0]) : 0;
+    if (!api || napi_get_array_length(env, argv[2], &count) != napi_ok || count > MAX_PARAMS) {
+        THROW(env, "bad call");
+    }
+    NEED(api, set_params);
+    for (i = 0; i < count; ++i) {
+        napi_get_element(env, argv[2], i, &elem);
+        values[i] = get_i64(env, elem);
+    }
+    return result(env, api->set_params(get_u32(env, argv[1]), values, count), 0);
+}
+
+static napi_value get_settle_time(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value argv[2], v;
     const clk_sim_api_t *api;
-    int64_t hz = 0;
+    uint32_t us = 0;
     int32_t rc;
     napi_get_cb_info(env, info, &argc, argv, 0, 0);
     api = argc >= 2 ? get_api(env, argv[0]) : 0;
     if (!api) {
         THROW(env, "bad call");
     }
-    NEED(api, pll_get_max_rate);
-    rc = api->pll_get_max_rate(get_u32(env, argv[1]), &hz);
-    napi_create_double(env, (double)hz, &v);
+    NEED(api, get_settle_time);
+    rc = api->get_settle_time(get_u32(env, argv[1]), &us);
+    napi_create_uint32(env, us, &v);
     return result(env, rc, v);
 }
 
@@ -690,38 +631,6 @@ static napi_value div_get_value(napi_env env, napi_callback_info info) {
     NEED(api, div_get_value);
     rc = api->div_get_value(get_u32(env, argv[1]), &val);
     napi_create_uint32(env, val, &v);
-    return result(env, rc, v);
-}
-
-static napi_value gate_set_enable(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value argv[3];
-    const clk_sim_api_t *api;
-    bool en = false;
-    napi_get_cb_info(env, info, &argc, argv, 0, 0);
-    api = argc >= 3 ? get_api(env, argv[0]) : 0;
-    if (!api) {
-        THROW(env, "bad call");
-    }
-    NEED(api, gate_set_enable);
-    napi_get_value_bool(env, argv[2], &en);
-    return result(env, api->gate_set_enable(get_u32(env, argv[1]), en ? 1u : 0u), 0);
-}
-
-static napi_value gate_get_enable(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value argv[2], v;
-    const clk_sim_api_t *api;
-    uint8_t en = 0;
-    int32_t rc;
-    napi_get_cb_info(env, info, &argc, argv, 0, 0);
-    api = argc >= 2 ? get_api(env, argv[0]) : 0;
-    if (!api) {
-        THROW(env, "bad call");
-    }
-    NEED(api, gate_get_enable);
-    rc = api->gate_get_enable(get_u32(env, argv[1]), &en);
-    napi_get_boolean(env, en != 0, &v);
     return result(env, rc, v);
 }
 
@@ -802,7 +711,7 @@ static napi_value setup_clock(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value argv[3], v;
     const clk_sim_api_t *api;
-    uint32_t pll_id = CLK_SIM_NO_NODE;
+    uint32_t source_id = CLK_SIM_NO_NODE;
     int32_t rc;
     napi_get_cb_info(env, info, &argc, argv, 0, 0);
     api = argc >= 3 ? get_api(env, argv[0]) : 0;
@@ -810,12 +719,12 @@ static napi_value setup_clock(napi_env env, napi_callback_info info) {
         THROW(env, "bad call");
     }
     NEED(api, setup_clock);
-    rc = api->setup_clock(get_u32(env, argv[1]), get_i64(env, argv[2]), &pll_id);
-    napi_create_uint32(env, pll_id, &v);
+    rc = api->setup_clock(get_u32(env, argv[1]), get_i64(env, argv[2]), &source_id);
+    napi_create_uint32(env, source_id, &v);
     return result(env, rc, v);
 }
 
-static napi_value setup_pll_then_leaf(napi_env env, napi_callback_info info) {
+static napi_value setup_source_then_leaf(napi_env env, napi_callback_info info) {
     size_t argc = 5;
     napi_value argv[5];
     const clk_sim_api_t *api;
@@ -824,9 +733,9 @@ static napi_value setup_pll_then_leaf(napi_env env, napi_callback_info info) {
     if (!api) {
         THROW(env, "bad call");
     }
-    NEED(api, setup_pll_then_leaf);
+    NEED(api, setup_source_then_leaf);
     return result(env,
-                  api->setup_pll_then_leaf(get_u32(env, argv[1]), get_i64(env, argv[2]),
+                  api->setup_source_then_leaf(get_u32(env, argv[1]), get_i64(env, argv[2]),
                                            get_u32(env, argv[3]), get_i64(env, argv[4])),
                   0);
 }
@@ -861,7 +770,7 @@ static napi_value dump_node_regs(napi_env env, napi_callback_info info) {
         set_u32(env, item, "value", writes[i].value);
         set_str(env, item, "clockName", writes[i].clock_name);
         set_str(env, item, "regName", writes[i].reg_name);
-        if (api->format_reg_detail &&
+        if (HAS(api, format_reg_detail) &&
             api->format_reg_detail(&writes[i], detail, sizeof detail) == CLK_SIM_OK) {
             set_str(env, item, "detail", detail);
         } else {
@@ -908,23 +817,20 @@ static napi_value init(napi_env env, napi_value exports) {
                {"getPossibleParents", get_possible_parents},
                {"setEnable", set_enable},
                {"getEnable", get_enable},
-               {"pllSetConfig", pll_set_config},
-               {"pllGetConfig", pll_get_config},
-               {"pllSetSpread", pll_set_spread},
-               {"pllGetMinRate", pll_get_min_rate},
-               {"pllGetMaxRate", pll_get_max_rate},
+               {"getRateRange", get_rate_range},
+               {"getParams", get_params},
+               {"setParams", set_params},
+               {"getSettleTime", get_settle_time},
                {"muxSetValue", mux_set_value},
                {"muxGetValue", mux_get_value},
                {"divSetValue", div_set_value},
                {"divGetValue", div_get_value},
-               {"gateSetEnable", gate_set_enable},
-               {"gateGetEnable", gate_get_enable},
                {"getSfrBlockInfo", get_sfr_block_info},
                {"getMmioPathInfo", get_mmio_path_info},
                {"getSfrSize", get_sfr_size},
                {"writeSfr", write_sfr},
                {"setupClock", setup_clock},
-               {"setupPllThenLeaf", setup_pll_then_leaf},
+               {"setupSourceThenLeaf", setup_source_then_leaf},
                {"dumpNodeRegs", dump_node_regs},
                {"statusString", status_string}};
 

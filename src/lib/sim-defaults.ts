@@ -6,26 +6,19 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import {
+    CLK_SIM_CAP_ENABLE,
+    CLK_SIM_CAP_RATE,
     CLK_SIM_NODE,
     CLK_SIM_NOTSUP,
     CLK_SIM_OK,
     ClkSimSession,
-    type ClkSimPllConfig,
 } from './clk-sim';
 import type { Value } from '../shared/types';
 
-interface PllJson {
-    mult?: number;
-    indiv?: number;
-    outshift?: number;
-    fine?: number;
-    bypass?: boolean;
-    select?: number;
-}
-
 interface ClockJson {
     node: string;
-    pll?: PllJson;
+    /** Parameters by the names the library gives them, e.g. the ratio of a PLL. */
+    pll?: Record<string, number | boolean>;
     enable?: boolean;
     mux?: number;
     div?: number;
@@ -86,7 +79,11 @@ export function applyClockEntry(sim: ClkSimSession, entry: ClockJson): void {
         throw new Error(`defaults: unknown clock '${entry.node}'`);
     }
     if (entry.pll) {
-        applyPll(sim, id, entry.pll);
+        const params = Object.entries(entry.pll).map(([name, value]) => [name, Number(value)]);
+        const status = sim.setParams(id, Object.fromEntries(params));
+        if (status !== CLK_SIM_OK) {
+            throw new Error(`defaults: set_params(${entry.node}): ${sim.statusString(status)}`);
+        }
     }
     if (entry.mux !== undefined) {
         const status = sim.muxSetValue(id, entry.mux)[0];
@@ -119,36 +116,6 @@ export function applyPerNodeConfig(sim: ClkSimSession, data: PerNodeJson): void 
     }
     for (const entry of clocks.filter((c) => !c.pll)) {
         applyClockEntry(sim, entry);
-    }
-}
-
-function applyPll(sim: ClkSimSession, id: number, pll: PllJson): void {
-    const [status, cfg] = sim.pllGetConfig(id);
-    if (status !== CLK_SIM_OK) {
-        throw new Error(`defaults: pll_get_config: ${sim.statusString(status)}`);
-    }
-    const merged: ClkSimPllConfig = { ...cfg };
-    if (pll.mult !== undefined) {
-        merged.mult = pll.mult;
-    }
-    if (pll.indiv !== undefined) {
-        merged.indiv = pll.indiv;
-    }
-    if (pll.outshift !== undefined) {
-        merged.outshift = pll.outshift;
-    }
-    if (pll.fine !== undefined) {
-        merged.fine = pll.fine;
-    }
-    if (pll.bypass !== undefined) {
-        merged.bypass = pll.bypass ? 1 : 0;
-    }
-    if (pll.select !== undefined) {
-        merged.select = pll.select;
-    }
-    const set = sim.pllSetConfig(id, merged)[0];
-    if (set !== CLK_SIM_OK) {
-        throw new Error(`defaults: pll_set_config: ${sim.statusString(set)}`);
     }
 }
 
@@ -271,7 +238,7 @@ export function applyClkSummaryPlls(
             continue;
         }
         const [, info] = sim.getNodeInfo(id);
-        if (info.kind !== 2) {
+        if (!(info.caps & CLK_SIM_CAP_RATE) || !info.numParents) {
             continue;
         }
         if (row.on && row.rate > 0) {
@@ -302,7 +269,7 @@ export function applyClkSummaryGates(
             continue;
         }
         const [, info] = sim.getNodeInfo(id);
-        if (info.kind !== 5) {
+        if (info.caps !== CLK_SIM_CAP_ENABLE) {
             continue;
         }
         const status = sim.setEnable(id, row.on)[0];

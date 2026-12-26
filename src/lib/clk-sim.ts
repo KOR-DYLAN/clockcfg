@@ -7,20 +7,22 @@ import * as path from 'node:path';
 import { ROOT } from './paths';
 
 export const CLK_SIM_OK = 0;
-/** The node does not have this control (e.g. a PLL without an enable bit). */
+/** The node does not have this control. */
 export const CLK_SIM_NODE = -4;
 export const CLK_SIM_NOTSUP = -14;
 export const CLK_SIM_NO_NODE = 0xffffffff;
 export const CLK_SIM_RATE_F_AUTO = 0;
 
-/** What library files and their entry points start with; `../prefix` of `dir` may name another. */
-export function clkSimName(dir: string): string {
-    const file = path.join(dir, '..', 'prefix');
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : 'clk_sim';
-}
+/** Controls of a node. */
+export const CLK_SIM_CAP_RATE = 1;
+export const CLK_SIM_CAP_PARENT = 2;
+export const CLK_SIM_CAP_DIV = 4;
+export const CLK_SIM_CAP_ENABLE = 8;
 
-const libPrefix = (dir: string): string =>
-    `${process.platform === 'win32' ? '' : 'lib'}${clkSimName(dir)}_`;
+/** The parameter takes part in the ratio of output to input. */
+export const CLK_SIM_PARAM_F_RATIO = 1;
+
+export const CLK_SIM_LIB_PREFIX = process.platform === 'win32' ? 'clk_sim_' : 'libclk_sim_';
 export const CLK_SIM_LIB_EXT =
     process.platform === 'win32' ? '.dll' : process.platform === 'darwin' ? '.dylib' : '.so';
 
@@ -40,10 +42,9 @@ export const DEFAULT_CLK_SIM_ADDON = path.join(
 /** Targets with a library in `dir`. */
 export function listClkSimTargets(dir: string = DEFAULT_PREBUILT_LIB_DIR): string[] {
     const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
-    const prefix = libPrefix(dir);
     return files
-        .filter((f) => f.startsWith(prefix) && f.endsWith(CLK_SIM_LIB_EXT))
-        .map((f) => f.slice(prefix.length, -CLK_SIM_LIB_EXT.length))
+        .filter((f) => f.startsWith(CLK_SIM_LIB_PREFIX) && f.endsWith(CLK_SIM_LIB_EXT))
+        .map((f) => f.slice(CLK_SIM_LIB_PREFIX.length, -CLK_SIM_LIB_EXT.length))
         .sort();
 }
 
@@ -59,10 +60,10 @@ export interface ClkSimVersion {
 
 export interface ClkSimNodeInfo {
     name: string;
-    kind: number;
+    /** CLK_SIM_CAP_* bits. */
+    caps: number;
     blockId: number;
     numParents: number;
-    pllFormat: number;
     isReserved: number;
 }
 
@@ -80,21 +81,18 @@ export interface ClkSimRateResp {
     bestParentRate: number;
 }
 
-export interface ClkSimPllConfig {
-    format: number;
-    mult?: number;
-    indiv?: number;
-    outshift?: number;
-    fine?: number;
-    outdiv1?: number;
-    outdiv2?: number;
-    frac?: number;
-    bypass?: number;
-    select?: number;
-    spreadEn?: number;
-    spreadMode?: number;
-    spreadFreq?: number;
-    spreadRate?: number;
+/** A setting only this kind of node has; the library decides on names and order. */
+export interface ClkSimParam {
+    name: string;
+    /** CLK_SIM_PARAM_F_* bits. */
+    flags: number;
+    value: number;
+}
+
+/** 0: not known. */
+export interface ClkSimRateRange {
+    min: number;
+    max: number;
 }
 
 export interface ClkSimSfrBlockInfo {
@@ -127,7 +125,7 @@ interface ClkSimLibrary {
 }
 
 interface ClkSimAddon {
-    load(filePath: string, target: string, prefix: string): ClkSimLibrary;
+    load(filePath: string, target: string): ClkSimLibrary;
     lock(): void;
     unlock(): void;
     init(handle: unknown): void;
@@ -150,32 +148,23 @@ interface ClkSimAddon {
     getPossibleParents(handle: unknown, nodeId: number): ClkSimResult<number[]>;
     setEnable(handle: unknown, nodeId: number, enable: boolean): ClkSimResult<null>;
     getEnable(handle: unknown, nodeId: number): ClkSimResult<boolean>;
-    pllSetConfig(handle: unknown, nodeId: number, cfg: ClkSimPllConfig): ClkSimResult<null>;
-    pllGetConfig(handle: unknown, nodeId: number): ClkSimResult<ClkSimPllConfig>;
-    pllSetSpread(
-        handle: unknown,
-        nodeId: number,
-        modFreq: number,
-        modRate: number,
-        spreadMode: number,
-    ): ClkSimResult<null>;
-    pllGetMinRate(handle: unknown, nodeId: number): ClkSimResult<number>;
-    pllGetMaxRate(handle: unknown, nodeId: number): ClkSimResult<number>;
+    getRateRange(handle: unknown, nodeId: number): ClkSimResult<ClkSimRateRange>;
+    getParams(handle: unknown, nodeId: number): ClkSimResult<ClkSimParam[]>;
+    setParams(handle: unknown, nodeId: number, values: number[]): ClkSimResult<null>;
+    getSettleTime(handle: unknown, nodeId: number): ClkSimResult<number>;
     muxSetValue(handle: unknown, nodeId: number, value: number): ClkSimResult<null>;
     muxGetValue(handle: unknown, nodeId: number): ClkSimResult<number>;
     divSetValue(handle: unknown, nodeId: number, value: number): ClkSimResult<null>;
     divGetValue(handle: unknown, nodeId: number): ClkSimResult<number>;
-    gateSetEnable(handle: unknown, nodeId: number, enable: boolean): ClkSimResult<null>;
-    gateGetEnable(handle: unknown, nodeId: number): ClkSimResult<boolean>;
     getSfrBlockInfo(handle: unknown, blockId: number): ClkSimResult<ClkSimSfrBlockInfo>;
     getMmioPathInfo(handle: unknown, pathId: number): ClkSimResult<ClkSimMmioPathInfo>;
     getSfrSize(handle: unknown, blockId: number): ClkSimResult<number>;
     writeSfr(handle: unknown, blockId: number, offset: number, value: number): ClkSimResult<null>;
     setupClock(handle: unknown, nodeId: number, rate: number): ClkSimResult<number>;
-    setupPllThenLeaf(
+    setupSourceThenLeaf(
         handle: unknown,
-        pllId: number,
-        pllRate: number,
+        sourceId: number,
+        sourceRate: number,
         leafId: number,
         leafRate: number,
     ): ClkSimResult<null>;
@@ -309,7 +298,7 @@ export class ClkSimSession {
 
     /**
      * The input a clock really runs from. For some composite clocks getParent() names the
-     * PLL also when the clock runs from the divider behind it; the rate tells them apart.
+     * source also when the clock runs from the divider behind it; the rate tells them apart.
      * `expected` is preferred when the rate fits more than one input.
      */
     getSource(nodeId: number, expected?: number): ClkSimResult<number> {
@@ -353,24 +342,31 @@ export class ClkSimSession {
         return this.addon.getEnable(this.handle, nodeId);
     }
 
-    pllSetConfig(nodeId: number, cfg: ClkSimPllConfig) {
-        return this.addon.pllSetConfig(this.handle, nodeId, cfg);
+    getRateRange(nodeId: number) {
+        return this.addon.getRateRange(this.handle, nodeId);
     }
 
-    pllGetConfig(nodeId: number) {
-        return this.addon.pllGetConfig(this.handle, nodeId);
+    /** The parameters of a node; none is not an error. */
+    getParams(nodeId: number) {
+        return this.addon.getParams(this.handle, nodeId);
     }
 
-    pllSetSpread(nodeId: number, modFreq: number, modRate: number, spreadMode: number) {
-        return this.addon.pllSetSpread(this.handle, nodeId, modFreq, modRate, spreadMode);
+    /** Changes the named parameters and keeps the others. */
+    setParams(nodeId: number, changes: Record<string, number>): number {
+        const [status, params] = this.getParams(nodeId);
+        if (status !== CLK_SIM_OK) {
+            return status;
+        }
+        if (Object.keys(changes).some((name) => !params.some((p) => p.name === name))) {
+            return CLK_SIM_NODE;
+        }
+        const values = params.map((p) => changes[p.name] ?? p.value);
+        return this.addon.setParams(this.handle, nodeId, values)[0];
     }
 
-    pllGetMinRate(nodeId: number) {
-        return this.addon.pllGetMinRate(this.handle, nodeId);
-    }
-
-    pllGetMaxRate(nodeId: number) {
-        return this.addon.pllGetMaxRate(this.handle, nodeId);
+    /** Time (us) until the clock is stable after its registers were written. */
+    getSettleTime(nodeId: number) {
+        return this.addon.getSettleTime(this.handle, nodeId);
     }
 
     muxSetValue(nodeId: number, value: number) {
@@ -387,14 +383,6 @@ export class ClkSimSession {
 
     divGetValue(nodeId: number) {
         return this.addon.divGetValue(this.handle, nodeId);
-    }
-
-    gateSetEnable(nodeId: number, enable: boolean) {
-        return this.addon.gateSetEnable(this.handle, nodeId, enable);
-    }
-
-    gateGetEnable(nodeId: number) {
-        return this.addon.gateGetEnable(this.handle, nodeId);
     }
 
     getSfrBlockInfo(blockId: number) {
@@ -417,8 +405,8 @@ export class ClkSimSession {
         return this.addon.setupClock(this.handle, nodeId, rate);
     }
 
-    setupPllThenLeaf(pllId: number, pllRate: number, leafId: number, leafRate: number) {
-        return this.addon.setupPllThenLeaf(this.handle, pllId, pllRate, leafId, leafRate);
+    setupSourceThenLeaf(sourceId: number, sourceRate: number, leafId: number, leafRate: number) {
+        return this.addon.setupSourceThenLeaf(this.handle, sourceId, sourceRate, leafId, leafRate);
     }
 
     dumpNodeRegs(nodeId: number, pathId = 0) {
@@ -446,7 +434,7 @@ export class ClkSimStore {
     fileFor(target: string): string {
         return path.join(
             this.dir,
-            `${libPrefix(this.dir)}${target.toLowerCase()}${CLK_SIM_LIB_EXT}`,
+            `${CLK_SIM_LIB_PREFIX}${target.toLowerCase()}${CLK_SIM_LIB_EXT}`,
         );
     }
 
@@ -482,7 +470,7 @@ export class ClkSimStore {
         const base = path.basename(file);
         let library: ClkSimLibrary;
         try {
-            library = this.addon.load(file, target, clkSimName(this.dir));
+            library = this.addon.load(file, target);
         } catch (e) {
             return `${base}: cannot load (${(e as Error).message})`;
         }
