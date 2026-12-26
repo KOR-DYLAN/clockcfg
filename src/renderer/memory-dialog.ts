@@ -15,6 +15,7 @@ import {
 } from '../shared/memory-text.js';
 import { hex32 } from '../shared/register-format.js';
 import { api } from './api.js';
+import { openCompare } from './compare-dialog.js';
 import { applyStateWithHighlight } from './controller.js';
 import { button, byId, html, option, setStatus } from './dom.js';
 import { closeModal, keepOpen, openModal } from './modal.js';
@@ -104,6 +105,13 @@ function fillLoad(body: HTMLElement, map: MemoryMap): void {
         }
     });
     apply.disabled = true;
+    const compare = button('Compare…', () => {
+        if (result?.ok) {
+            openCompare(result.state).catch((e: Error) => setStatus(e.message, true));
+        }
+    });
+    compare.title = 'Settings and clocks of this dump beside the current ones';
+    compare.disabled = true;
 
     const showResult = (problems: TextProblem[], name: (p: TextProblem) => string): void => {
         report.replaceChildren();
@@ -138,12 +146,13 @@ function fillLoad(body: HTMLElement, map: MemoryMap): void {
             report.append(list(problems.map(name), 'seqnotes'));
         }
         apply.disabled = !result?.ok || !result.changes.length;
+        compare.disabled = !result?.ok;
     };
 
     const update = async (): Promise<void> => {
         const current = ++run;
         result = undefined;
-        apply.disabled = true;
+        apply.disabled = compare.disabled = true;
         const words: Word[] = [];
         const problems: (TextProblem & { source: string })[] = [];
         const missing: string[] = [];
@@ -283,7 +292,7 @@ function fillLoad(body: HTMLElement, map: MemoryMap): void {
         }
         return filled;
     });
-    actions.append(button('Cancel', closeModal), apply);
+    actions.append(button('Cancel', closeModal), compare, apply);
     body.append(intro, paste, bar, files, report, actions);
 }
 

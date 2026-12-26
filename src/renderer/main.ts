@@ -2,6 +2,7 @@
  * Entry point of the page: wire up the controls and load the first chip.
  */
 import { api } from './api.js';
+import { initCompare } from './compare-dialog.js';
 import { initDetail } from './detail.js';
 import { byId, option, setStatus } from './dom.js';
 import { initHistory } from './controller.js';
@@ -24,6 +25,7 @@ async function start(): Promise<void> {
     initPresets(guardDirty);
     initSolver();
     initMemory();
+    initCompare(() => byId('loadMemBtn').click());
     initErrorBadge();
     initTree();
     initHistory();
