@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { initCompare } from './compare-dialog.js';
 import { initDetail } from './detail.js';
 import { byId, option, setStatus } from './dom.js';
+import { initFind } from './find-box.js';
 import { initHistory } from './controller.js';
 import { initLayoutEditing } from './layout-edit.js';
 import { LAST_CHIP, loadChip } from './loader.js';
@@ -28,6 +29,7 @@ async function start(): Promise<void> {
     initCompare(() => byId('loadMemBtn').click());
     initErrorBadge();
     initTree();
+    initFind();
     initHistory();
     initLayoutEditing();
     initZoom();

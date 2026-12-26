@@ -472,7 +472,7 @@ export function initTree(): void {
 
     // Ctrl + F: find a clock, from anywhere
     addEventListener('keydown', (event) => {
-        if (event.ctrlKey && event.key === 'f' && app.chip && byId('modal').hidden) {
+        if (event.ctrlKey && event.key === 'f' && app.view === 'tree' && byId('modal').hidden) {
             event.preventDefault();
             setView('tree');
             filter.focus();
