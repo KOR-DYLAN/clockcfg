@@ -7,7 +7,7 @@
 칩(chipset) 하나가 `chips/` 아래 디렉터리 하나이고, **서브시스템(시트)마다 YAML 파일 하나**로 나눕니다. 큰 AP를 한 파일에 쓰지 않아도 되고, 서브시스템 단위로 편집·리뷰할 수 있습니다.
 
 ```
-chips/stm32f407/
+chips/my-chip/
 ├── chip.yaml     칩 전체 정보와 시트 목록
 ├── pll.yaml      "Source & PLL" 시트
 └── bus.yaml      "System & Bus" 시트
@@ -53,7 +53,7 @@ groups: [] # 선택: 노드 그룹 (다이어그램의 이름 붙은 상자, 아
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<layout chip="stm32f407" version="1">
+<layout chip="my-chip" version="1">
     <sheet id="pll">
         <node id="HSE" x="20" y="170"/>
         <node id="VCO" x="690" y="100" port="true"/>
@@ -99,7 +99,7 @@ groups: [] # 선택: 노드 그룹 (다이어그램의 이름 붙은 상자, 아
 | `out` | 입력과 동일 | `in` |
 | `mulcond` | 참조한 분주 값이 1이 아니면 입력 × `factor`, 1이면 입력 그대로 | `in`, `factor_from`(참조 노드 id), `factor`(기본 2) |
 
-`mulcond`는 STM32의 타이머 클럭 규칙(APB 분주가 1이 아니면 타이머 클럭이 ×2)을 표현하기 위한 노드입니다.
+`mulcond`는 일부 MCU의 타이머 클럭 규칙(APB 분주가 1이 아니면 타이머 클럭이 ×2)을 표현하기 위한 노드입니다.
 
 ## 시트
 

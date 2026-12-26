@@ -105,7 +105,7 @@ npm run chipgen -- <target> --lib-dir <dir> --out <dir>
 2. `npm run chipgen -- <target>`으로 `chips/<target>/`을 생성합니다. 코드 수정은 필요 없습니다.
 3. `npm test`를 실행합니다. `driver.test.ts`와 `register-sequence.test.ts`는 설치된 모든 라이브러리에 대해 기본 상태에 오류와 note가 없는지 등을 확인합니다.
 
-`.gitignore`는 `chips/`에서 예제 칩만 남기고 생성한 칩 정의, preset, 라이브러리를 제외합니다. 특정 칩에만 맞는 테스트는 `src/test/<이름>.local.test.ts`에 두면 `npm test`로 실행되지만 커밋되지 않습니다.
+`.gitignore`는 칩 정의와 preset(`chips/`), 라이브러리(`prebuilt/lib/`)를 제외합니다. 특정 칩에만 맞는 테스트는 `src/test/<이름>.local.test.ts`에 두면 `npm test`로 실행되지만 커밋되지 않습니다.
 
 ## 라이브러리 빌드와 교체
 

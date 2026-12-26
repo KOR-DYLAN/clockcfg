@@ -8,7 +8,7 @@
 
 | method | route | 설명 |
 |---|---|---|
-| GET | `chips` | 사용 가능한 칩 이름 목록 (`["stm32f407"]`). `chips/` 아래 `chip.yaml`이 있는 디렉터리 |
+| GET | `chips` | 사용 가능한 칩 이름 목록 (`["my-chip"]`). `chips/` 아래 `chip.yaml`이 있는 디렉터리 |
 | GET | `chip/<name>` | 여러 파일을 합친 칩 정의 + `default_state`. 없으면 `404`, 정의 파일이 잘못됐으면 `500`과 문제의 파일·노드 |
 | POST | `evaluate` | 상태를 평가해 주파수·오류·레지스터 값을 반환 |
 | POST | `decode` | 레지스터 값을 노드 값 변경으로 변환 |
@@ -32,7 +32,7 @@
 요청:
 
 ```json
-{ "chip": "stm32f407", "state": { "PLLM": 8, "VCO": 336, "SYSCLK": "PLLP" } }
+{ "chip": "my-chip", "state": { "PLLM": 8, "VCO": 336, "SYSCLK": "PLLP" } }
 ```
 
 응답은 [clock-model.md](clock-model.md)의 "결과" 형식입니다. 알 수 없는 칩이거나 `state`가 객체가 아니면 `400`입니다. `state`에 없는 노드는 기본값을 씁니다.
@@ -42,7 +42,7 @@
 레지스터에 쓴 값을 노드 값으로 풀어 줍니다. 상태는 백엔드에 저장하지 않으므로 클라이언트가 결과를 자기 상태에 반영하고 다시 `evaluate`를 호출합니다.
 
 ```json
-{ "chip": "stm32f407", "register": "RCC_CFGR", "value": 37890 }
+{ "chip": "my-chip", "register": "RCC_CFGR", "value": 37890 }
 ```
 
 ```json
@@ -57,7 +57,7 @@
 목표 주파수에서 설정을 역산합니다. 본문은 `chip`과 [solver.md](solver.md)의 요청 필드(`targets`, `fixed`, `state`, `max_solutions`, `max_error`)입니다.
 
 ```json
-{ "chip": "stm32f407", "targets": [ { "node": "SYSCLK", "freq": 100000000 } ], "max_solutions": 2 }
+{ "chip": "my-chip", "targets": [ { "node": "SYSCLK", "freq": 100000000 } ], "max_solutions": 2 }
 ```
 
 결과는 `solutions`(각각 `state`, `freq`, `changes`, `targets`, `error`), `exact`, `tolerance`, `truncated`입니다. 해가 없으면 `solutions`가 빈 배열이고 오류가 아닙니다. 없는 노드, 0 이하의 주파수 등 잘못된 요청은 `400`입니다. 백엔드는 상태를 저장하지 않으므로 해를 적용하는 것은 클라이언트이고, 적용한 설정은 평소처럼 `evaluate`로 확인됩니다.
@@ -68,11 +68,11 @@
 
 ```
 PUT project/my-board
-{ "chip": "stm32f407", "state": { "PLLM": 4, "PLLSRC": "HSI" } }
+{ "chip": "my-chip", "state": { "PLLM": 4, "PLLSRC": "HSI" } }
 → { "ok": true, "warnings": [ { "id": "BOGUS", "msg": "unknown node, ignored" } ] }
 
 GET project/my-board
-→ { "name": "my-board", "chip": "stm32f407", "state": { ...모든 노드... }, "warnings": [] }
+→ { "name": "my-board", "chip": "my-chip", "state": { ...모든 노드... }, "warnings": [] }
 ```
 
 - 파일은 `projects/<name>.json`이고 형식은 `{ "format": "clockcfg-project", "version": 1, "chip": ..., "state": {...} }`입니다. 사람이 읽고 git으로 공유할 수 있습니다.
@@ -97,7 +97,7 @@ GET은 XML이 없으면 이전 버전의 `<name>.layout.json`을 읽습니다. X
 칩 정의 파일이 잘못되면 칩을 쓰는 모든 요청(`chip`, `evaluate`, `decode`, 프로젝트 저장·열기)이 `500`과 함께 어느 파일의 무엇이 문제인지 돌려줍니다.
 
 ```json
-{ "error": "invalid chip description: stm32f407/bus.yaml: node 'PCLK1': unknown or missing input 'in'" }
+{ "error": "invalid chip description: my-chip/bus.yaml: node 'PCLK1': unknown or missing input 'in'" }
 ```
 
 칩 파일은 요청 때마다 수정 시각과 크기를 확인해서 바뀌었을 때만 다시 읽습니다. 앱을 다시 시작하지 않아도 다음 요청부터 반영되고, 고치다 만 상태도 위 오류로 바로 보입니다.

@@ -6,7 +6,7 @@ STM32CubeMX의 **Clock Configuration** 화면과 같은 방식으로, 칩의 클
 - **칩셋 드라이버**: 칩별 동작은 clk_sim 시뮬레이터 라이브러리(`prebuilt/lib/`)가 맡고, 작은 Node-API 애드온(`native/`)이 불러 씁니다.
 - **레이아웃 편집**: 노드를 드래그해서 배치를 바꾸고 저장할 수 있습니다.
 
-> 현재 지원 칩은 **STM32F407** 하나입니다. 칩 정의 안의 한도 값은 데이터시트와 대조하지 않았으니, 실제 설계에 쓰기 전에 확인하세요.
+> 저장소에는 칩 정의가 들어 있지 않습니다. clk_sim 라이브러리를 넣고 `npm run chipgen`으로 생성하거나([driver-api.md](document/driver-api.md)), YAML로 직접 작성해([clock-model.md](document/clock-model.md)) `chips/<칩>/`에 둡니다.
 
 ## 기능
 
