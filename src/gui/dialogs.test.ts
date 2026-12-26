@@ -24,6 +24,15 @@ async function saveAs(app: App, name: string): Promise<void> {
     await app.until(`!(${isOpen})`);
 }
 
+/** Files go to `window.saved` instead of the dialog of the system. */
+async function catchFiles(app: App): Promise<void> {
+    await app.evaluate(`void (HTMLAnchorElement.prototype.click = async function () {
+        window.saved = { name: this.download, text: await (await fetchBlob(this.href)).text() };
+    })`);
+    await app.evaluate(`void (window.blobs = new Map(), window.fetchBlob = (u) => blobs.get(u),
+        URL.createObjectURL = (b) => (blobs.set('blob:1', b), 'blob:1'))`);
+}
+
 describe('dialogs', { concurrency: 3 }, () => {
     guiTest('solve and apply', async (app) => {
         await app.click('#solveBtn');
@@ -78,6 +87,16 @@ describe('dialogs', { concurrency: 3 }, () => {
             await app.press('Copy');
             await app.until(`document.querySelector('.mbox .acts').innerText.includes('Copied')`);
         }
+        await catchFiles(app);
+        await app.press('Save CSV');
+        await app.until('window.saved');
+        const { name, text } = await app.evaluate<{ name: string; text: string }>('window.saved');
+        assert.equal(name, 'model-chip_board_as_saved_to_Current_settings.csv');
+        const lines = text.replace('\ufeff', '').split('\r\n');
+        assert.equal(lines[0], 'Kind,Name,board (as saved),Current settings,Change');
+        assert.ok(lines.includes('Setting,VCO,336,200,'));
+        assert.ok(lines.includes('Clock (Hz),HCLK,168000000,100000000,-40.5 %'));
+
         await app.press('Settings');
         await app.press('Use');
         await app.until(`${settings} === 'Settings (1)'`);
@@ -106,12 +125,7 @@ describe('dialogs', { concurrency: 3 }, () => {
     guiTest('settings go to a file and come back from it', async (app) => {
         await saveAs(app, 'board');
         await change(app, 'VCO', 200);
-        // instead of the dialog of the system
-        await app.evaluate(`void (HTMLAnchorElement.prototype.click = async function () {
-            window.saved = { name: this.download, text: await (await fetchBlob(this.href)).text() };
-        })`);
-        await app.evaluate(`void (window.blobs = new Map(), window.fetchBlob = (u) => blobs.get(u),
-            URL.createObjectURL = (b) => (blobs.set('blob:1', b), 'blob:1'))`);
+        await catchFiles(app);
         await app.click('#saveAsBtn');
         await app.press('Export file');
         await app.until(`window.saved && !(${isOpen})`);
