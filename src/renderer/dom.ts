@@ -54,10 +54,13 @@ export function option(value: string | number, text = String(value)): HTMLOption
     return element;
 }
 
+/** The line at the bottom of the window. */
 export function setStatus(text: string, isError = false): void {
     const status = byId('status');
     status.textContent = text;
-    status.style.color = isError ? 'var(--err)' : '';
+    // a long one is cut off at the end of the line
+    status.title = text;
+    status.className = isError ? 'bad' : '';
 }
 
 /** True while the keyboard belongs to a form control. */

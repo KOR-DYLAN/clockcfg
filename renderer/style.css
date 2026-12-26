@@ -43,7 +43,39 @@ header {
     gap: 8px;
     padding: 8px 14px;
     border-bottom: 1px solid var(--line);
-    flex-wrap: wrap;
+}
+header > * {
+    flex: none;
+    white-space: nowrap;
+}
+header .folded {
+    display: none;
+}
+#more {
+    position: relative;
+}
+#moreMenu {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 4px);
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+#moreMenu[hidden] {
+    display: none;
+}
+#moreMenu button {
+    border: 0;
+    text-align: left;
+}
+#moreMenu button:is(:hover, :focus-visible):not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 h1 {
     font-size: 16px;
@@ -92,15 +124,30 @@ input:focus-visible {
     outline-offset: 1px;
 }
 #presetSel {
-    max-width: 260px;
+    flex: 0 1 260px;
+    width: 260px;
+    min-width: 120px;
 }
 .viewbar {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 6px 14px;
     border-bottom: 1px solid var(--line);
+}
+/* the tools of the layout need more room */
+.viewbar:has(#layoutTools:not([hidden])) {
+    flex-wrap: wrap;
+}
+.viewbar > * {
+    flex: none;
+    white-space: nowrap;
+}
+.viewbar h1 {
+    flex: 0 1 auto;
+    min-width: 60px;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .viewbar .grow {
     flex: 1;
@@ -202,8 +249,21 @@ button.on {
     padding: 0;
 }
 #status {
-    margin-left: auto;
+    flex: none;
+    height: 25px;
+    padding: 0 14px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    line-height: 24px;
     color: var(--mute);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#status.bad {
+    color: var(--err);
+    background: color-mix(in srgb, var(--err) 10%, var(--bg));
+    font-weight: 600;
 }
 main {
     flex: 1;
@@ -268,6 +328,7 @@ main {
     font-size: 12px;
 }
 #errorBadge {
+    margin-left: auto;
     background: var(--err);
     border-color: var(--err);
     color: var(--card);
@@ -873,14 +934,23 @@ main {
 
 /* project bar + modal */
 #projName {
+    position: relative;
+    min-width: 60px;
+    padding-right: 14px;
     font-weight: 600;
     max-width: 200px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+header.tight #projName {
+    flex: 0 1 auto;
+}
+/* stays when a long name is cut off */
 #projName.dirty::after {
-    content: ' \25CF';
+    content: '\25CF';
+    position: absolute;
+    right: 0;
     color: var(--accent);
 }
 #modal {

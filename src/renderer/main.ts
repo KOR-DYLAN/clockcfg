@@ -17,11 +17,13 @@ import { initMemory } from './memory-dialog.js';
 import { initErrorBadge } from './sidebar.js';
 import { initSolver } from './solver-dialog.js';
 import { app } from './store.js';
+import { initToolbar } from './toolbar.js';
 import { initTree } from './tree-view.js';
 import { initZoom } from './zoom.js';
 
 async function start(): Promise<void> {
     initModal();
+    initToolbar();
     initDetail();
     initProjects();
     initPresets(guardDirty);

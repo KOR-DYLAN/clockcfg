@@ -23,7 +23,7 @@ export async function loadChip(name: string, preset?: Project): Promise<void> {
     localStorage.setItem(LAST_CHIP, name);
     app.chip = await api<ChipResponse>('chip/' + name);
     app.state = { ...app.chip.default_state };
-    byId('title').textContent = app.chip.title || app.chip.chip;
+    byId('title').textContent = byId('title').title = app.chip.title || app.chip.chip;
 
     const layoutProblem = await loadLayout();
     app.result = null;
