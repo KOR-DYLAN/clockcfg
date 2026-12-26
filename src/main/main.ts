@@ -13,6 +13,9 @@ import type { Response } from '../shared/types';
 
 const PAGE = path.join(ROOT, 'renderer', 'index.html');
 
+/** How the page gets to know the version; preload.ts reads it. */
+const VERSION_ARGUMENT = '--clockcfg-version=';
+
 /** Native files cannot live inside an asar archive. */
 const unpacked = (p: string): string => p.replace('app.asar', 'app.asar.unpacked');
 
@@ -72,6 +75,7 @@ function createWindow(): void {
             contextIsolation: true,
             sandbox: true,
             nodeIntegration: false,
+            additionalArguments: [VERSION_ARGUMENT + app.getVersion()],
         },
     });
     if (maximized) {

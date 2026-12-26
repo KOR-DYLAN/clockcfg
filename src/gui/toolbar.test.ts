@@ -1,7 +1,9 @@
 // The buttons at the top in windows of every width, and the line at the bottom.
 import { describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { type App, guiTest } from './app';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { type App, guiTest, HOME } from './app';
 
 const HEIGHT = 700;
 
@@ -27,6 +29,13 @@ const menuItems = (app: App): Promise<string[]> =>
 const isMenuOpen = `!document.getElementById('moreMenu').hidden`;
 
 describe('toolbar', { concurrency: 3 }, () => {
+    guiTest('the title of the window tells the version', async (app) => {
+        const file = path.join(HOME, 'package.json');
+        const { version } = JSON.parse(fs.readFileSync(file, 'utf8')) as { version: string };
+        assert.match(version, /^\d+\.\d+\.\d+/);
+        assert.equal(await app.evaluate('document.title'), `Clock Configuration ${version}`);
+    });
+
     guiTest('one line in every width, with a long name and an error too', async (app) => {
         const start = await top(app);
         const check = async (what: string): Promise<void> => {
