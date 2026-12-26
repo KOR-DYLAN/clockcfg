@@ -1,7 +1,8 @@
 // The diagram, the tree and the panel of a node, with the example chip and the built-in model.
 import assert from 'node:assert/strict';
-import { describe } from 'node:test';
-import { type App, guiTest } from './app';
+import fs from 'node:fs';
+import { describe, test } from 'node:test';
+import { type App, guiTest, temporaryData, withApp } from './app';
 
 const selected = (app: App): Promise<string | null> => app.evaluate('t.app.selected');
 const focus = (app: App): Promise<string> =>
@@ -148,6 +149,75 @@ describe('diagram', { concurrency: 3 }, () => {
         await app.until(`t.app.result.freq.TIM2_EN === 42e6`);
         // the message was about the settings before
         assert.equal(await app.text('.ratemsg'), '');
+    });
+
+    guiTest('a pinned clock stays in view and follows the settings', async (app) => {
+        const pinned = (): Promise<string> => app.text('#pinned');
+        const inView = (): Promise<boolean> =>
+            app.evaluate(`(() => {
+                const box = document.getElementById('pinned').getBoundingClientRect();
+                const side = document.getElementById('side').getBoundingClientRect();
+                return box.height > 0 && box.top >= side.top && box.bottom <= side.bottom + 1;
+            })()`);
+        const pin = `[...document.querySelectorAll('#detail h2 button')][0]`;
+        assert.equal(await pinned(), '');
+
+        await show(app, 'TIM2_EN');
+        await clickNode(app, 'TIM2_EN');
+        await app.clickOn(pin, 'Pin');
+        assert.match(await pinned(), /off/);
+        await show(app, 'HCLK');
+        await clickNode(app, 'HCLK');
+        await app.clickOn(pin, 'Pin');
+        assert.match(await pinned(), /AHB\s+168 MHz/);
+        // not twice
+        assert.doesNotMatch(await app.text('#summary'), /AHB/);
+
+        // a small window: the panel of the node alone is longer
+        await app.resize(1000, 420);
+        assert.ok(await inView());
+        await app.evaluate(`document.getElementById('side').scrollTo(0, 1e5)`);
+        assert.ok(await inView());
+        await app.resize(1400, 860);
+
+        // it follows the settings
+        await app.evaluate(`t.commit('VCO', 200)`);
+        await app.until(`document.querySelector('#pinned').innerText.includes('100 MHz')`);
+    });
+
+    test('pinned clocks are kept for the next start, and can be unpinned', async () => {
+        const data = temporaryData();
+        try {
+            await withApp({ data }, async (app) => {
+                for (const node of ['PCLK1', 'VCO']) {
+                    await show(app, node);
+                    await clickNode(app, node);
+                    await app.press('Pin', '#detail');
+                }
+                // storage is written to the disk a little later
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+            });
+            await withApp({ data }, async (app) => {
+                const names = (): Promise<string[]> =>
+                    app.evaluate(
+                        `[...document.querySelectorAll('#pinned .unpin')].map((b) => b.title)`,
+                    );
+                assert.deepEqual(await names(), ['Unpin PCLK1', 'Unpin VCO']);
+                // the name leads to the node
+                await app.click('#pinned dt:nth-of-type(2) button');
+                assert.equal(await selected(app), 'VCO');
+                assert.equal(await app.text('#detail [aria-pressed=true]'), 'Pin');
+                await app.click('#pinned .unpin');
+                assert.deepEqual(await names(), ['Unpin VCO']);
+                assert.equal(await app.evaluate(`document.activeElement.title`), 'Unpin VCO');
+                await app.key('Enter');
+                assert.deepEqual(await names(), []);
+                assert.equal(await app.text('#detail [aria-pressed=true]'), '');
+                assert.match(await app.text('#summary'), /APB1\s/);
+            });
+        } finally {
+            fs.rmSync(data, { recursive: true, force: true });
+        }
     });
 
     guiTest('the tree has its own filter', async (app) => {
