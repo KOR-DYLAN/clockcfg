@@ -14,6 +14,8 @@
 
 원칙: **규칙과 계산은 `src/lib/`(과 칩셋 드라이버)에만 두고, 화면은 표시와 입력만 맡습니다.**
 
+**칩셋에 의존하는 것은 데이터(`chips/`, `prebuilt/lib/`)에만 둡니다.** `src/`에는 칩셋·시트·클럭 이름을 조건으로 쓰는 코드가 없고, 테스트가 칩 이름을 검사합니다.
+
 ## 모듈
 
 | 모듈 | 파일 | 역할 |
@@ -22,6 +24,9 @@
 | 솔버 | `src/lib/solver.ts` | 목표 주파수를 만족하는 설정 탐색([solver.md](solver.md)) |
 | 칩 로더 | `src/lib/chip-loader.ts` | `chips/<칩>/`의 YAML을 합치고 검증, 파일이 바뀌면 다시 읽음 |
 | 드라이버 호스트 | `src/lib/driver.ts`, `src/lib/clk-sim.ts`, `native/clk_sim_addon.c` | clk_sim 라이브러리 로드와 호출([driver-api.md](driver-api.md)). 애드온은 함수 표와 프로세스 전역 lock만 노출함 |
+| 클럭 구조 | `src/shared/structure.ts` | PLL 셀, 클럭 묶음을 노드의 종류와 연결로 판단. 생성기와 화면이 같이 씀 |
+| 레지스터 순서 | `src/lib/register-sequence.ts`, `src/shared/register-format.ts` | 클럭 설정에 필요한 레지스터 쓰기 순서와 도구별 표기 |
+| 칩 정의 생성 | `src/tools/chipgen.ts`, `src/tools/chipgen/` | clk_sim 라이브러리에서 `chips/<칩>/` 생성 |
 | 백엔드 | `src/lib/backend.ts` | 요청 → 응답([api.md](api.md)), 프로젝트·레이아웃 파일 |
 | 앱 | `src/main/` | 창, IPC, 백엔드 worker |
 | 화면 | `renderer/` | 다이어그램과 패널 |
@@ -45,6 +50,7 @@
 - `npm run build:ts`: `tsc`로 main·백엔드·테스트는 CommonJS(`dist/node/`), 화면은 ES 모듈(`dist/web/`)로 컴파일합니다.
 - `npm run build:addon`: node-gyp로 `native/`를 빌드합니다. Node-API라서 Node와 Electron에서 같은 바이너리를 씁니다.
 - 칩셋 드라이버(clk_sim 라이브러리)는 빌드하지 않고 `prebuilt/lib/<platform>-<arch>/`의 파일을 씁니다.
+- `npm run chipgen -- <target>...`: clk_sim 라이브러리에서 칩 정의를 생성합니다.
 
 ## 현재 한계
 

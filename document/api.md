@@ -2,7 +2,7 @@
 
 화면은 `window.clk.request(method, route, body)`로 `src/lib/backend.ts`를 호출합니다(Electron IPC). 응답은 `{ status, body }`이고, 오류는 `body.error`와 4xx/5xx 상태입니다. 네트워크 포트는 열지 않습니다.
 
-`evaluate`의 응답에는 `engine`(`"driver"` 또는 `"model"`), 드라이버 사용 시 `driver`와 `notes`(드라이버가 요청과 다른 값을 쓴 경우), 드라이버를 못 불렀을 때 `driver_warning`이 추가됩니다. 자세한 내용은 [driver-api.md](driver-api.md)를 보세요.
+`evaluate`의 응답에는 `engine`(`"driver"` 또는 `"model"`), 드라이버 사용 시 `driver`와 `notes`(드라이버가 요청과 다른 값을 쓴 경우), 드라이버를 못 불렀을 때 `driver_warning`이 추가됩니다. `pll`에는 켜진 PLL의 현재 비율이 PLL id별로 들어갑니다. 자세한 내용은 [driver-api.md](driver-api.md)를 보세요.
 
 ## 요청
 
@@ -14,6 +14,8 @@
 | POST | `decode` | 레지스터 값을 노드 값 변경으로 변환 |
 | POST | `solve` | 목표 주파수를 만족하는 설정을 탐색 |
 | POST | `rate` | 노드 하나의 rate를 determine(`commit:false`) 또는 set(`commit:true`). 요청 `{chip, node, rate(Hz), state?, commit?}`, 응답 `{engine, ok, rate, state?, error?}` |
+| POST | `sequence` | 노드의 클럭을 설정하는 레지스터 쓰기 순서. 요청 `{chip, node, state?, path?}`(`path`는 주소 맵 번호), 응답은 `src/shared/types.ts`의 `RegisterSequence` |
+| POST | `pll` | PLL 비율을 주파수로 변환. 요청과 응답은 `src/shared/types.ts`의 `PllRatio`, `PllRatioResult` 참고 |
 | POST | `preset` | `chips/defaults/<driver>/<preset>/`를 라이브러리에 적용한 UI 상태. 요청 `{chip, preset, state?}`, 응답 `{preset, state, changes}` (`changes`는 이전 `state` 대비) |
 | GET | `projects` | 저장된 프로젝트 목록 (`name`, `chip`, `modified`). 자동 저장 파일은 제외 |
 | GET | `project/<name>` | 프로젝트를 열어 칩 정의에 맞게 정규화한 상태를 반환 |

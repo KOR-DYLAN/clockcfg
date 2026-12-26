@@ -24,7 +24,10 @@ STM32CubeMX의 **Clock Configuration** 화면과 같은 방식으로, 칩의 클
 - **확대/축소**: Ctrl + 휠, Ctrl + `+`/`-`/`0`, 다이어그램 오른쪽 아래의 `− 100% + Fit`
 - 노드를 선택하면 들어오고 나가는 연결(배선, 이름표, 반대쪽 노드)이 강조됩니다
 - 시트는 노드 종류별 띠(Clock sources, PLLs, Dividers, Clock muxes …)로 나뉘고, 칩셋의 한 클럭(mux + 분주 + gate)은 한 세트로 묶여 보입니다
-- **Tree**: 현재 설정의 클럭 트리를 clock summary처럼 텍스트로 보여 줍니다. 이름 필터, 노드로 이동, 텍스트 복사
+- **Tree**: 클럭 트리를 표로 보면서 편집합니다. 클럭을 다른 클럭 위로 **드래그해서 소스를 바꾸고**, 분주비, PLL 주파수와 비율, gate on/off를 줄에서 바로 바꿉니다. 이름 필터(Ctrl+F), 접기/펼치기, 텍스트 복사
+- **Register sequence**: 고른 클럭을 설정하는 레지스터 쓰기 순서를 C, U-Boot, TRACE32, devmem, OpenOCD 등의 표기로 출력
+- 설정 **Undo/Redo** (Ctrl+Z, Ctrl+Y)
+- **칩셋 독립**: 코드에 칩 이름이 없습니다. clk_sim 라이브러리를 넣고 `npm run chipgen`을 실행하면 새 칩이 추가됩니다
 - 큰 칩을 **시트(탭)** 로 나눠서 보기. 다른 시트에서 오는 연결은 클릭하면 해당 노드로 이동하는 참조로 표시되고, 오류가 있는 시트의 탭에는 빨간 점이 표시됩니다
 
 ## 요구 사항
@@ -47,6 +50,7 @@ npm run build      # 애드온(native/), TypeScript(dist/)
 npm start          # TypeScript를 다시 컴파일하고 실행
 npm test           # 선택: 테스트 (build 이후)
 npm run lint       # 선택: 코드 스타일 검사
+npm run chipgen    # 선택: clk_sim 라이브러리에서 칩 정의 다시 생성 (chips/<칩>/을 덮어씀)
 ```
 
 - Linux: `sudo apt install build-essential python3` (Debian/Ubuntu)
@@ -72,6 +76,7 @@ npm run lint       # 선택: 코드 스타일 검사
 │   ├── lib/       평가기, 솔버, 칩 로더, 드라이버 호스트, 요청 처리
 │   ├── renderer/  화면 로직
 │   ├── shared/    양쪽이 쓰는 타입
+│   ├── tools/     칩 정의 생성기 (chipgen)
 │   └── test/      node:test 테스트
 ├── renderer/      index.html, style.css
 ├── native/        clk_sim 호출용 Node-API 애드온 (C)
