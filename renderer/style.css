@@ -1005,6 +1005,17 @@ header.tight #projName {
     justify-content: flex-end;
     margin-top: 12px;
 }
+/* apart from the buttons that end the dialog */
+.mbox .acts .first {
+    margin-right: auto;
+}
+.mbox .difflist {
+    max-height: 40vh;
+    margin: 8px 0;
+    padding-left: 20px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
 .mbox input[type='text'] {
     width: 100%;
 }

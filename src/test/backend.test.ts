@@ -44,6 +44,52 @@ test('projects and autosave', () => {
     assert.equal(request('GET', 'project/board').status, 404);
 });
 
+test('a project file for someone else', () => {
+    const defaults = request('GET', 'chip/demo').body.default_state;
+    const state = { ...defaults, VCO: 200 };
+    const { text } = request('POST', 'project-export', { chip: 'demo', state }).body;
+    const read = (t: string) => request('POST', 'project-import', { text: t });
+    assert.deepEqual(read(text).body, { name: '', chip: 'demo', state, warnings: [] });
+    assert.deepEqual(read('\uFEFF' + text.replaceAll('\n', '\r\n')).body.state, state);
+    // nothing is stored
+    assert.deepEqual(request('GET', 'projects').body, []);
+
+    // it is the format of the files in projects/
+    request('PUT', 'project/same', { chip: 'demo', state });
+    const file = path.join(dataDir, 'projects', 'same.json');
+    assert.equal(fs.readFileSync(file, 'utf8'), text.trimEnd());
+    request('DELETE', 'project/same');
+
+    // of another version of the chip: says what does not fit
+    const doc = JSON.parse(text);
+    const other = structuredClone({ ...doc, project: 'mine' });
+    Object.assign(other.state, { GONE: 1, PLLSRC: 'nothing' });
+    delete other.state.HSE;
+    const { body } = read(JSON.stringify(other));
+    assert.deepEqual(body.state, state);
+    assert.equal(body.project, undefined);
+    assert.deepEqual(body.warnings.map((w: { id: string }) => w.id).sort(), [
+        'GONE',
+        'HSE',
+        'PLLSRC',
+    ]);
+
+    const refused: [string, number, RegExp][] = [
+        ['no json', 400, /not a clockcfg project/],
+        ['{}', 400, /not a clockcfg project/],
+        [JSON.stringify({ ...doc, version: 2 }), 400, /version/],
+        [JSON.stringify({ ...doc, chip: 'other' }), 404, /"other", which is not installed/],
+        [JSON.stringify({ ...doc, chip: '../demo' }), 404, /not installed/],
+    ];
+    for (const [content, status, error] of refused) {
+        const answer = read(content);
+        assert.equal(answer.status, status, content.slice(0, 30));
+        assert.match(answer.body.error, error);
+    }
+    assert.equal(request('POST', 'project-import', {}).status, 400);
+    assert.equal(request('POST', 'project-export', { chip: 'demo' }).status, 400);
+});
+
 test('layouts are stored as XML; the old JSON file is still read', () => {
     const file = (name: string): string => path.join(dataDir, 'layouts', name);
     fs.mkdirSync(path.join(dataDir, 'layouts'), { recursive: true });

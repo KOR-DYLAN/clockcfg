@@ -17,7 +17,7 @@ import { hex32 } from '../shared/register-format.js';
 import { api } from './api.js';
 import { openCompare } from './compare-dialog.js';
 import { applyStateWithHighlight } from './controller.js';
-import { button, byId, html, option, setStatus } from './dom.js';
+import { button, byId, html, option, saveFile, setStatus } from './dom.js';
 import { closeModal, keepOpen, openModal } from './modal.js';
 import { app, chip } from './store.js';
 
@@ -298,14 +298,6 @@ function fillLoad(body: HTMLElement, map: MemoryMap): void {
 
 /* ---- export --------------------------------------------------------------------------------- */
 
-function save(name: string, content: BlobPart): void {
-    const link = html('a');
-    link.href = URL.createObjectURL(new Blob([content]));
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-}
-
 function fillExport(body: HTMLElement, { map, registers, notes }: MemoryExport): void {
     let format =
         MEMORY_FORMATS.find((f) => f.id === localStorage.getItem(FORMAT_KEY)) ?? MEMORY_FORMATS[0];
@@ -371,7 +363,7 @@ function fillExport(body: HTMLElement, { map, registers, notes }: MemoryExport):
     const saveButton = button('Save file', () => {
         const [first] = images();
         const part = blocks.value === '' ? 'all' : `${first.name}_${hex32(first.base)}`;
-        save(
+        saveFile(
             `${app.chipName}_${part}.${format.extension}`,
             format.id === 'bin' ? binaryOf(first) : format.text(images()),
         );

@@ -99,15 +99,24 @@ interface ProjectFile {
 }
 
 /** The content of a project file, or null if it is not one. */
-function readProject(file: string): ProjectFile | null {
+function parseProject(text: string): ProjectFile | null {
     try {
-        const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+        // some editors put a byte order mark in front
+        const doc = JSON.parse(text.replace(/^\uFEFF/, ''));
         const valid =
             isObject(doc) &&
             doc.format === 'clockcfg-project' &&
             typeof doc.chip === 'string' &&
             doc.state !== undefined;
         return valid ? (doc as unknown as ProjectFile) : null;
+    } catch {
+        return null;
+    }
+}
+
+function readProject(file: string): ProjectFile | null {
+    try {
+        return parseProject(fs.readFileSync(file, 'utf8'));
     } catch {
         return null;
     }
@@ -487,7 +496,11 @@ export function createBackend(config: BackendConfig): Request {
         if (!fs.existsSync(file)) {
             fail(404, 'no such project');
         }
-        const doc = readProject(file);
+        return projectOf(readProject(file), name, file);
+    };
+
+    /** The settings in a project file; `file` is where it is kept, if it is one of ours. */
+    const projectOf = (doc: ProjectFile | null, name: string, file?: string): Project => {
         if (!doc) {
             fail(400, 'not a clockcfg project file');
         }
@@ -529,12 +542,11 @@ export function createBackend(config: BackendConfig): Request {
         };
     };
 
-    const saveProject = (
-        file: string,
+    /** What a project file has to contain. */
+    const projectDoc = (
         chipName: string,
         body: Body,
-        autosave: boolean,
-    ): SaveResult => {
+    ): { doc: ProjectFile; warnings: SaveResult['warnings'] } => {
         if (!isObject(body) || !isObject(body.state)) {
             fail(400, 'state must be an object');
         }
@@ -547,6 +559,45 @@ export function createBackend(config: BackendConfig): Request {
             state,
             ...(chip.state_version !== undefined && { state_version: chip.state_version }),
         };
+        return { doc, warnings };
+    };
+
+    /** A project as text, to be given to someone else. */
+    const postProjectExport = (body: Body): { text: string } => {
+        if (!isObject(body) || typeof body.chip !== 'string') {
+            fail(400, 'bad request');
+        }
+        return { text: JSON.stringify(projectDoc(body.chip, body).doc, null, 4) + '\n' };
+    };
+
+    /** The settings in the text of a project file. Nothing is stored. */
+    const postProjectImport = (body: Body): Project => {
+        if (!isObject(body) || typeof body.text !== 'string') {
+            fail(400, 'bad request');
+        }
+        const doc = parseProject(body.text);
+        if (doc && !store.list().includes(doc.chip)) {
+            fail(404, `it is for the chip "${doc.chip}", which is not installed here`);
+        }
+        const project = projectOf(doc, '');
+        // a session of someone else names a project that is not here
+        delete project.project;
+        const given = isObject(doc!.state) ? doc!.state : {};
+        for (const id of Object.keys(defaultState(getChip(project.chip)))) {
+            if (!Object.hasOwn(given, id)) {
+                project.warnings.push({ id, msg: 'not in the file, default used' });
+            }
+        }
+        return project;
+    };
+
+    const saveProject = (
+        file: string,
+        chipName: string,
+        body: Body,
+        autosave: boolean,
+    ): SaveResult => {
+        const { doc, warnings } = projectDoc(chipName, body);
         if (autosave && isProjectName(body.project as string)) {
             doc.project = body.project;
         }
@@ -633,6 +684,9 @@ export function createBackend(config: BackendConfig): Request {
             fs.rmSync(projectFile(name), { force: true });
             return { ok: true };
         }, isProjectName),
+
+        'POST project-export': (_, body) => postProjectExport(body),
+        'POST project-import': (_, body) => postProjectImport(body),
 
         'GET autosave': named((chip) => openProject(autosaveFile(chip), ''), validName),
         'PUT autosave': named(

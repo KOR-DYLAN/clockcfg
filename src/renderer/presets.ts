@@ -73,6 +73,7 @@ export function initPresets(guardDirty: DirtyGuard): void {
             if (await applySelectedPreset()) {
                 app.project = null;
                 app.savedSnapshot = null;
+                app.suggestedName = '';
                 stateChanged();
             }
         });

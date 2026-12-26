@@ -103,6 +103,69 @@ describe('dialogs', { concurrency: 3 }, () => {
         await app.until(`t.app.state.VCO === 336`);
     });
 
+    guiTest('settings go to a file and come back from it', async (app) => {
+        await saveAs(app, 'board');
+        await change(app, 'VCO', 200);
+        // instead of the dialog of the system
+        await app.evaluate(`void (HTMLAnchorElement.prototype.click = async function () {
+            window.saved = { name: this.download, text: await (await fetchBlob(this.href)).text() };
+        })`);
+        await app.evaluate(`void (window.blobs = new Map(), window.fetchBlob = (u) => blobs.get(u),
+            URL.createObjectURL = (b) => (blobs.set('blob:1', b), 'blob:1'))`);
+        await app.click('#saveAsBtn');
+        await app.press('Export file');
+        await app.until(`window.saved && !(${isOpen})`);
+        const { name, text } = await app.evaluate<{ name: string; text: string }>('window.saved');
+        assert.equal(name, 'board.json');
+        // an export is not a save
+        assert.ok(await app.evaluate(`document.getElementById('projName').matches('.dirty')`));
+
+        const folder = temporaryData();
+        try {
+            const write = (file: string, content: string): string => {
+                fs.writeFileSync(path.join(folder, file), content);
+                return path.join(folder, file);
+            };
+            const open = async (file: string): Promise<void> => {
+                await app.click('#openBtn');
+                await app.until(isOpen);
+                if ((await title(app)) === 'Unsaved changes') {
+                    await app.press('Discard changes');
+                }
+                await app.until(`document.querySelector('.mbox input[type=file]')`);
+                await app.pick('.mbox input[type=file]', file);
+            };
+            await app.click('#saveProjBtn');
+            await change(app, 'VCO', 300);
+
+            await open(write('notes.json', '{"a": 1}'));
+            await app.until(
+                `document.querySelector('.mbox .bad').innerText.includes('notes.json')`,
+            );
+            assert.equal(await app.setting('VCO'), 300);
+            await app.press('Close');
+
+            await open(write('from a friend (1).json', text));
+            await app.until(`t.app.state.VCO === 200 && !(${isOpen})`);
+            // no project of that name is touched until it is saved
+            assert.equal(await app.text('#projName'), 'Untitled');
+            await app.click('#saveProjBtn');
+            const field = `document.querySelector('.mbox input[type=text]').value`;
+            await app.until(isOpen);
+            assert.equal(await app.evaluate(field), 'from_a_friend_1');
+            await app.press('Save');
+            await app.until(`document.getElementById('projName').innerText === 'from_a_friend_1'`);
+
+            const other = JSON.parse(text);
+            other.state = { ...other.state, VCO: 250, GONE: 1 };
+            await open(write('old.json', JSON.stringify(other)));
+            await app.until(`t.app.state.VCO === 250 && document.querySelector('.difflist')`);
+            assert.match(await app.text('.difflist'), /^GONE: unknown node/);
+        } finally {
+            fs.rmSync(folder, { recursive: true, force: true });
+        }
+    });
+
     guiTest('without a library, memory images say why they do not work', async (app) => {
         await app.click('#loadMemBtn');
         await app.until(`document.getElementById('status').textContent.includes('simulator')`);
