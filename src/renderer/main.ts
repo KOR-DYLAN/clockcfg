@@ -22,6 +22,8 @@ import { initTree } from './tree-view.js';
 import { initZoom } from './zoom.js';
 
 async function start(): Promise<void> {
+    // the window takes its title from the page
+    document.title = `${document.title} ${window.clk.version}`.trim();
     initModal();
     initToolbar();
     initDetail();

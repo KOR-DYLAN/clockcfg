@@ -7,6 +7,8 @@ import type { Response } from '../shared/types';
 declare global {
     interface Window {
         clk: {
+            /** Of the application. */
+            version: string;
             request(method: string, route: string, body?: unknown): Promise<Response>;
             /** Blocks until done; only for writes while the window is closing. */
             requestSync(method: string, route: string, body?: unknown): Response;
