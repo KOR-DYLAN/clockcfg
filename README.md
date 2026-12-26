@@ -123,10 +123,12 @@ npm run package -- --windows --no-chips           # 예제 칩만 넣은 *_examp
 │   └── test/      node:test 테스트
 ├── renderer/      index.html, style.css
 ├── native/        clk_sim 호출용 Node-API 애드온 (C)
+├── packaging/     설치 파일에 넣는 아이콘과 메뉴 항목
 ├── prebuilt/      clk_sim 헤더(include/)와 플랫폼·칩셋별 라이브러리(lib/<platform>-<arch>/)
 ├── chips/         칩(chipset)별 디렉터리. 시트별 YAML과 기본 배치 layout.xml
 ├── layouts/       사용자가 저장한 노드 배치 (실행 중 생성, git 제외)
 ├── projects/      저장한 설정 파일 (실행 중 생성, git 제외)
+├── release/       만든 설치 파일 (git 제외)
 └── document/      구현 문서
 ```
 

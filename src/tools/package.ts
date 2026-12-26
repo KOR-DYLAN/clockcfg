@@ -15,6 +15,7 @@ import { ROOT } from '../lib/paths';
 import { listChipPresets, loadPresetMeta, presetPath } from '../lib/sim-defaults';
 
 const NAME = 'clockcfg';
+const TITLE = 'Clock Configuration';
 const OUT = path.join(ROOT, 'release');
 /** Where the application looks for the addon. */
 const ADDON = 'native/build/Release/clk_sim_addon.node';
@@ -247,10 +248,50 @@ async function windowsElectron(): Promise<string> {
     return file;
 }
 
-function buildZip(stage: string, contents: Contents, electron: string): string {
+/** Icon and names in the file, as Windows shows them, in place of the ones of Electron. */
+async function brandProgram(file: string): Promise<void> {
+    // an ES module; the types are only found by its main name
+    const { load } = require('resedit/cjs') as { load(): Promise<typeof import('resedit')> };
+    const { NtExecutable, NtExecutableResource, Data, Resource } = await load();
+    const program = NtExecutable.from(fs.readFileSync(file));
+    const resources = NtExecutableResource.from(program);
+
+    const icon = Data.IconFile.from(fs.readFileSync(path.join(ROOT, 'packaging/clockcfg.ico')));
+    const groups = Resource.IconGroupEntry.fromEntries(resources.entries);
+    if (!groups.length) {
+        stop(`${path.basename(file)} has no icon to replace`);
+    }
+    // Windows takes the first one
+    const { id, lang } = groups[0];
+    const pictures = icon.icons.map((item) => item.data);
+    Resource.IconGroupEntry.replaceIconsForResource(resources.entries, id, lang, pictures);
+
+    const { version } = about();
+    const [info] = Resource.VersionInfo.fromEntries(resources.entries);
+    const [language] = info?.getAllLanguagesForStringValues() ?? [];
+    if (!language) {
+        stop(`${path.basename(file)} has no version information to replace`);
+    }
+    info.setFileVersion(version, language.lang);
+    info.setProductVersion(version, language.lang);
+    info.setStringValues(language, {
+        FileDescription: TITLE,
+        ProductName: TITLE,
+        CompanyName: NAME,
+        InternalName: NAME,
+        OriginalFilename: `${NAME}.exe`,
+    });
+    info.outputToResourceEntries(resources.entries);
+
+    resources.outputResource(program);
+    fs.writeFileSync(file, Buffer.from(program.generate()));
+}
+
+async function buildZip(stage: string, contents: Contents, electron: string): Promise<string> {
     const home = path.join(stage, NAME);
     execFileSync('unzip', ['-q', electron, '-d', home]);
     fillHome(home, contents, '.exe');
+    await brandProgram(path.join(home, `${NAME}.exe`));
     const file = fileFor('win-x64', contents, '.zip');
     fs.rmSync(file, { force: true });
     execFileSync('zip', ['-q', '-r', '-X', file, NAME], { cwd: stage });
