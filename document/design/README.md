@@ -1,6 +1,6 @@
 # 설계 문서
 
-clockcfg와 clk_sim Library의 요구사항, 설계, Test를 UML Diagram 중심으로 정리한 문서다. 실제 구현을 기준으로 썼다(Version 0.3.5).
+clockcfg와 clk_sim Library의 요구사항, 설계, Test를 UML Diagram 중심으로 정리한 문서다. 실제 구현을 기준으로 썼다(Version 0.3.6).
 
 | 문서 | 답하는 질문 | 주요 Diagram |
 |---|---|---|
