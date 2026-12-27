@@ -2,6 +2,7 @@ node_modules/
 dist/
 build/
 native/build/
+native/build-*/
 package.json
 package-lock.json
 layouts/

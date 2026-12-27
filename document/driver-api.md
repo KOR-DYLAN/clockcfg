@@ -157,6 +157,8 @@ Windows용 DLL은 Linux에서 MinGW로 만들 수 있습니다. 시뮬레이터 
 mkdir -p prebuilt/lib/win32-x64 && cp "$SIM_DIST"/lib/*.dll prebuilt/lib/win32-x64/
 ```
 
+ARM64 Windows용 DLL은 `prebuilt/lib/win32-arm64/`에 넣습니다. x64와 ARM64 DLL은 서로 바꿔 쓸 수 없습니다.
+
 ## 앱 동작
 
 - `evaluate`, `solve`: 드라이버가 있으면 그것으로 계산·검증(`engine:"driver"`), 없거나 로드에 실패하면 내장 평가기(`engine:"model"`, `driver_warning`에 이유).

@@ -42,13 +42,11 @@ export const CLK_SIM_PLATFORM = `${process.platform}-${process.arch}`;
 
 /** A library only loads on the platform it was built for, so each one has its own directory. */
 export const DEFAULT_PREBUILT_LIB_DIR = path.join(ROOT, 'prebuilt', 'lib', CLK_SIM_PLATFORM);
-export const DEFAULT_CLK_SIM_ADDON = path.join(
-    ROOT,
-    'native',
-    'build',
-    'Release',
-    'clk_sim_addon.node',
-);
+
+/** The addon in the repository or package, for a platform like CLK_SIM_PLATFORM. */
+export const clkSimAddon = (platform: string): string =>
+    `native/build-${platform}/Release/clk_sim_addon.node`;
+export const DEFAULT_CLK_SIM_ADDON = path.join(ROOT, clkSimAddon(CLK_SIM_PLATFORM));
 
 /** Targets with a library in `dir`. */
 export function listClkSimTargets(

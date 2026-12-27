@@ -2,7 +2,7 @@
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-    { ignores: ['dist/**', 'build/**', 'native/build/**', 'node_modules/**'] },
+    { ignores: ['dist/**', 'build/**', 'native/build*/**', 'node_modules/**'] },
     ...tseslint.configs.recommended,
     {
         files: ['src/**/*.ts'],

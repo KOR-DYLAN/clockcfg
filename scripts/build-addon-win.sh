@@ -2,13 +2,13 @@
 # npm run build:addon:win
 #
 # The addon for 64-bit Windows, made on Linux with MinGW-w64 (gcc-mingw-w64-x86-64). On Windows
-# itself "npm run build" does this with Visual Studio.
+# itself "npm run build:addon x64" does this with Visual Studio.
 set -eu
 cd "$(dirname "$0")/../native"
 
 CROSS="${CROSS:-x86_64-w64-mingw32-}"
 NODE_INCLUDE="${NODE_INCLUDE:-/usr/include/node}"
-OUT=win32-x64
+OUT=build-win32-x64/Release
 
 if ! command -v "${CROSS}gcc" >/dev/null; then
     echo "${CROSS}gcc is missing: sudo apt install gcc-mingw-w64-x86-64" >&2

@@ -1,15 +1,16 @@
 /*
- * npm run package [-- --windows] [-- --no-chips]
+ * npm run package [x64] [arm64] [-- --windows] [-- --no-chips]
  *
  * Makes a package that runs without Node or the sources: a .deb for Linux, or with --windows a .zip
- * to unpack anywhere. It has Electron, the compiled application, and the chips and libraries of
- * this machine. With --no-chips only the example chip is in it: the other one is not for everybody.
+ * to unpack anywhere, one for each given CPU. On Windows it is always the .zip. It has Electron, the
+ * compiled application, and the chips and libraries of this machine. With --no-chips only the
+ * example chip is in it: the other one is not for everybody.
  */
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { CLK_SIM_PLATFORM, clkSimFileName, listClkSimTargets } from '../lib/clk-sim';
+import { CLK_SIM_PLATFORM, clkSimAddon, clkSimFileName, listClkSimTargets } from '../lib/clk-sim';
 import { listChips } from '../lib/chip-loader';
 import { ROOT } from '../lib/paths';
 import { listChipPresets, loadPresetMeta, presetPath } from '../lib/sim-defaults';
@@ -17,10 +18,6 @@ import { listChipPresets, loadPresetMeta, presetPath } from '../lib/sim-defaults
 const NAME = 'clockcfg';
 const TITLE = 'Clock Configuration';
 const OUT = path.join(ROOT, 'release');
-/** Where the application looks for the addon. */
-const ADDON = 'native/build/Release/clk_sim_addon.node';
-/** The one that scripts/build-addon-win.sh makes. */
-const WINDOWS_ADDON = 'native/win32-x64/clk_sim_addon.node';
 const ELECTRON = path.join(ROOT, 'node_modules/electron');
 const EXAMPLE = 'src/test/fixtures/model-chip';
 /** Names of the architecture for Debian. */
@@ -84,31 +81,30 @@ interface Contents {
     targets: string[];
     /** Node's names of the system the package is for, e.g. "linux-x64". */
     platform: string;
-    addon: string;
 }
 
 const libraryOf = (target: string, platform: string): string =>
     `prebuilt/lib/${platform}/${clkSimFileName(target, platform.split('-')[0])}`;
 
-function contentsFor(platform: string, addon: string, withChips: boolean): Contents {
+function contentsFor(platform: string, withChips: boolean): Contents {
     const chips = withChips ? listChips(path.join(ROOT, 'chips')) : [];
     const libraries = path.join(ROOT, 'prebuilt/lib', platform);
     const targets = withChips ? listClkSimTargets(libraries, platform.split('-')[0]) : [];
     if (withChips && !chips.length) {
         stop('no chips in chips/: use --no-chips for a package with the example only');
     }
-    return { chips, targets, platform, addon };
+    return { chips, targets, platform };
 }
 
 /** The application as Electron expects it in resources/app. */
-function copyApplication(app: string, { chips, targets, platform, addon }: Contents): void {
+function copyApplication(app: string, { chips, targets, platform }: Contents): void {
     const copy = (from: string, to = from): void => {
         fs.cpSync(path.join(ROOT, from), path.join(app, to), { recursive: true });
     };
     ['dist/node/main', 'dist/node/lib', 'dist/node/shared', 'dist/web', 'renderer'].forEach(
         (part) => copy(part),
     );
-    copy(addon, ADDON);
+    copy(clkSimAddon(platform));
     runtimePackages().forEach((dir) => copy(dir));
 
     chips.forEach((name) => copy(`chips/${name}`));
@@ -194,7 +190,7 @@ function buildDeb(stage: string, contents: Contents, architecture: string): stri
     const { version, description } = about();
     const natives = [
         path.join(home, NAME),
-        path.join(app, ADDON),
+        path.join(app, clkSimAddon(contents.platform)),
         ...contents.targets.map((t) => path.join(app, libraryOf(t, contents.platform))),
     ];
     const control = [
@@ -220,11 +216,11 @@ function buildDeb(stage: string, contents: Contents, architecture: string): stri
 }
 
 /** The Electron for Windows of the version in node_modules; it is downloaded once. */
-async function windowsElectron(): Promise<string> {
+async function windowsElectron(arch: string): Promise<string> {
     const read = (name: string): Record<string, string> =>
         JSON.parse(fs.readFileSync(path.join(ELECTRON, name), 'utf8')) as Record<string, string>;
     const { version } = read('package.json');
-    const name = `electron-v${version}-win32-x64.zip`;
+    const name = `electron-v${version}-win32-${arch}.zip`;
     const wanted = read('checksums.json')[name] ?? stop(`no checksum for ${name}`);
     const isWanted = (data: Buffer): boolean =>
         createHash('sha256').update(data).digest('hex') === wanted;
@@ -287,43 +283,78 @@ async function brandProgram(file: string): Promise<void> {
     fs.writeFileSync(file, Buffer.from(program.generate()));
 }
 
-async function buildZip(stage: string, contents: Contents, electron: string): Promise<string> {
+/** The tar of Windows, which also knows .zip; the one of Git may come first in the PATH. */
+const windowsTar = (): string =>
+    path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+
+function unpackZip(file: string, to: string): void {
+    fs.mkdirSync(to, { recursive: true });
+    if (process.platform === 'win32') {
+        execFileSync(windowsTar(), ['-xf', file, '-C', to]);
+    } else {
+        execFileSync('unzip', ['-q', file, '-d', to]);
+    }
+}
+
+/** Packs the directory `name` in `parent`. */
+function packZip(file: string, parent: string, name: string): void {
+    if (process.platform === 'win32') {
+        execFileSync(windowsTar(), ['--format=zip', '-cf', file, name], { cwd: parent });
+    } else {
+        execFileSync('zip', ['-q', '-r', '-X', file, name], { cwd: parent });
+    }
+}
+
+async function buildZip(
+    stage: string,
+    contents: Contents,
+    electron: string,
+    arch: string,
+): Promise<string> {
     const home = path.join(stage, NAME);
-    execFileSync('unzip', ['-q', electron, '-d', home]);
+    unpackZip(electron, home);
     fillHome(home, contents, '.exe');
     await brandProgram(path.join(home, `${NAME}.exe`));
-    const file = fileFor('win-x64', contents, '.zip');
+    const file = fileFor(`win-${arch}`, contents, '.zip');
     fs.rmSync(file, { force: true });
-    execFileSync('zip', ['-q', '-r', '-X', file, NAME], { cwd: stage });
+    packZip(file, stage, NAME);
     return file;
 }
 
 /** An addon that is older than its sources has other functions than the application expects. */
-function checkAddon(addon: string, command: string): void {
+function checkAddon(addon: string, hint: string): void {
     const time = (file: string): number => fs.statSync(path.join(ROOT, file)).mtimeMs;
     if (!fs.existsSync(path.join(ROOT, addon))) {
-        stop(`${addon} is missing: run "${command}" first`);
+        stop(`${addon} is missing: ${hint} first`);
     }
     if (time(addon) < time('native/clk_sim_addon.c')) {
-        stop(`${addon} is older than its source: run "${command}" first`);
+        stop(`${addon} is older than its source: ${hint} first`);
     }
 }
 
-async function build(windows: boolean, withChips: boolean): Promise<void> {
-    const architecture = ARCHITECTURES[process.arch];
-    if (process.platform !== 'linux' || !architecture) {
-        stop('packages can only be made on Linux (x64 or arm64)');
+/** How to make the addon for Windows on this system. */
+function windowsAddonHint(arch: string): string {
+    if (process.platform === 'win32') {
+        return `run "npm run build:addon ${arch}"`;
     }
-    checkAddon(
-        windows ? WINDOWS_ADDON : ADDON,
-        windows ? 'npm run build:addon:win' : 'npm run build',
-    );
-    const contents = windows
-        ? contentsFor('win32-x64', WINDOWS_ADDON, withChips)
-        : contentsFor(CLK_SIM_PLATFORM, ADDON, withChips);
-    const electron = windows ? await windowsElectron() : '';
+    return arch === 'x64'
+        ? 'run "npm run build:addon:win"'
+        : `run "npm run build:addon ${arch}" on Windows and copy native/build-win32-${arch}/ here`;
+}
+
+async function build(windows: boolean, arch: string, withChips: boolean): Promise<void> {
+    const architecture = ARCHITECTURES[arch];
+    if (!windows && (process.platform !== 'linux' || arch !== process.arch || !architecture)) {
+        stop('a .deb can only be made on Linux (x64 or arm64), for the CPU of this machine');
+    }
+    const platform = windows ? `win32-${arch}` : CLK_SIM_PLATFORM;
+    checkAddon(clkSimAddon(platform), windows ? windowsAddonHint(arch) : 'run "npm run build"');
+    const contents = contentsFor(platform, withChips);
+    const electron = windows ? await windowsElectron(arch) : '';
     const file = await withStage((stage) =>
-        windows ? buildZip(stage, contents, electron) : buildDeb(stage, contents, architecture),
+        windows
+            ? buildZip(stage, contents, electron, arch)
+            : buildDeb(stage, contents, architecture),
     );
 
     const size = Math.round(fs.statSync(file).size / 1e6);
@@ -338,11 +369,25 @@ async function build(windows: boolean, withChips: boolean): Promise<void> {
     }
 }
 
-const args = process.argv.slice(2);
-const done = args.some((a) => a !== '--no-chips' && a !== '--windows')
-    ? Promise.reject(new Error('usage: npm run package [-- --windows] [-- --no-chips]'))
-    : build(args.includes('--windows'), !args.includes('--no-chips'));
-done.catch((e: Error) => {
+async function main(args: string[]): Promise<void> {
+    const flags = args.filter((a) => a.startsWith('--'));
+    const wanted = args.filter((a) => !a.startsWith('--'));
+    if (
+        flags.some((a) => a !== '--no-chips' && a !== '--windows') ||
+        wanted.some((a) => !Object.hasOwn(ARCHITECTURES, a))
+    ) {
+        stop('usage: npm run package [x64] [arm64] [-- --windows] [-- --no-chips]');
+    }
+    const onWindows = process.platform === 'win32';
+    const windows = onWindows || flags.includes('--windows');
+    // from Linux, Windows is x64 unless something else is asked for
+    const usual = windows && !onWindows ? 'x64' : process.arch;
+    for (const arch of new Set(wanted.length ? wanted : [usual])) {
+        await build(windows, arch, !flags.includes('--no-chips'));
+    }
+}
+
+main(process.argv.slice(2)).catch((e: Error) => {
     console.error(e.message);
     process.exitCode = 1;
 });

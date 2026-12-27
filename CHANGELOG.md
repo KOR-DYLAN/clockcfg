@@ -1,5 +1,9 @@
 # 변경 내역
 
+## 다음 버전
+
+- **ARM64 Windows용 패키지**: x64와 따로 `win-arm64` `.zip`을 만들 수 있습니다. Windows에서도 패키지를 만들 수 있습니다.
+
 ## 0.3.1 (2026-12-26)
 
 - Windows의 `clockcfg.exe`에 전용 아이콘이 있습니다. 파일 속성과 작업 관리자에도 Electron 대신 `Clock Configuration`과 이 프로그램의 버전이 나옵니다.

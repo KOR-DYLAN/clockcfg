@@ -52,7 +52,8 @@ clk_sim 라이브러리는 빌드하지 않습니다. 시뮬레이터의 빌드 
 
 ```
 npm install        # Electron, TypeScript 설치
-npm run build      # 애드온(native/), TypeScript(dist/)
+npm run build      # 애드온(native/build-<platform>-<arch>/), TypeScript(dist/)
+npm run build:all  # 선택: 애드온을 x64와 arm64 둘 다 빌드
 npm start          # TypeScript를 다시 컴파일하고 실행
 npm test           # 선택: 테스트 (build 이후)
 npm run test:gui   # 선택: 실제 앱을 띄워 화면을 검사 (build 이후)
@@ -63,13 +64,13 @@ npm run chipgen    # 선택: clk_sim 라이브러리에서 칩 정의 다시 생
 - Linux: `sudo apt install build-essential python3` (Debian/Ubuntu)
 - WSL: WSLg가 있으면 그대로 창이 뜹니다.
 - macOS: `xcode-select --install`
-- Windows: Visual Studio의 "C++를 사용한 데스크톱 개발" 워크로드. 명령은 같습니다. 실행만 할 때는 아래의 Windows용 `.zip`이면 됩니다.
+- Windows: Visual Studio의 "C++를 사용한 데스크톱 개발" 워크로드. ARM64용은 개별 구성 요소의 MSVC ARM64 빌드 도구도 필요합니다. Visual Studio가 여러 개면 해당 CPU용 컴파일러가 있는 것을 자동으로 고릅니다(`npm_config_msvs_version`으로 직접 지정 가능). 명령은 같습니다. 실행만 할 때는 아래의 Windows용 `.zip`이면 됩니다.
 
-> **검증 상태**: Linux에서 빌드와 테스트를 확인했습니다. 설치 파일은 Ubuntu 22.04, 24.04에서 설치와 실행을 확인했습니다. Windows용은 Linux에서 만들어 Wine으로 모든 테스트를 돌렸고, 실제 Windows에서는 아직 실행해 보지 않았습니다. Windows에서 Visual Studio로 직접 빌드하는 것과 macOS도 확인하지 않았습니다.
+> **검증 상태**: Linux에서 빌드와 테스트를 확인했습니다. 설치 파일은 Ubuntu 22.04, 24.04에서 설치와 실행을 확인했습니다. Linux에서 만든 Windows용은 Wine으로 모든 테스트를 돌렸습니다. Windows 11 ARM64에서는 Visual Studio 2026으로 x64와 arm64를 빌드하고 패키지를 만들어 실행하는 것을 확인했습니다. macOS는 확인하지 않았습니다.
 
 ## 설치 파일
 
-Node나 소스 없이 다른 PC에서 쓰려면 Linux용 `.deb`나 Windows용 `.zip`을 만듭니다. 둘 다 Linux에서 만들며, `npm run build`를 한 뒤에 실행합니다.
+Node나 소스 없이 다른 PC에서 쓰려면 Linux용 `.deb`나 Windows용 `.zip`을 만듭니다. `.deb`는 Linux에서, `.zip`은 Windows나 Linux에서 만듭니다.
 
 ### Linux
 
@@ -85,15 +86,28 @@ sudo apt install ./clockcfg_*.deb
 
 ### Windows
 
+Windows에서 만들 때(x64와 arm64):
+
+```sh
+npm run build:all
+npm run package x64 arm64                 # release/clockcfg_<버전>_win-x64_with-chips.zip, ..._win-arm64_...
+npm run package x64 arm64 -- --no-chips   # 예제 칩만 넣은 *_example-only.zip
+```
+
+CPU를 쓰지 않으면 지금 쓰는 Node와 같은 것만 만듭니다. PowerShell에서 `--`가 전달되지 않으면 `npm.cmd`로 실행합니다.
+
+Linux에서 만들 때(x64):
+
 ```sh
 sudo apt install gcc-mingw-w64-x86-64 zip unzip   # 처음 한 번
-npm run build:addon:win                           # native/win32-x64/. 애드온 소스가 바뀌었을 때만
+npm run build:addon:win                           # native/build-win32-x64/. 애드온 소스가 바뀌었을 때만
 npm run package -- --windows                      # release/clockcfg_<버전>_win-x64_with-chips.zip
 npm run package -- --windows --no-chips           # 예제 칩만 넣은 *_example-only.zip
 ```
 
+- Linux에서 arm64용을 만들려면 Windows에서 빌드한 `native/build-win32-arm64/`를 복사해 온 뒤 `npm run package arm64 -- --windows`를 실행합니다.
 - 처음 만들 때 Windows용 Electron(약 160 MB)을 GitHub에서 내려받아 체크섬을 확인하고 `node_modules/.cache/`에 보관합니다.
-- 칩 라이브러리는 `prebuilt/lib/win32-x64/clk_sim_<칩>.dll`입니다. 만드는 방법은 [driver-api.md](document/driver-api.md)에 있습니다. DLL이 없는 칩은 내장 모델로 계산합니다.
+- 칩 라이브러리는 CPU별로 `prebuilt/lib/win32-x64/`, `prebuilt/lib/win32-arm64/`의 `clk_sim_<칩>.dll`입니다. 만드는 방법은 [driver-api.md](document/driver-api.md)에 있습니다. DLL이 없는 칩은 내장 모델로 계산합니다.
 - 쓰는 PC에서는 압축을 풀고 `clockcfg\clockcfg.exe`를 실행합니다. 설치나 관리자 권한은 필요 없습니다. 64비트 Windows 10 이상이 필요합니다.
 - 서명하지 않은 프로그램이라 처음 실행할 때 SmartScreen 경고가 나올 수 있습니다. **추가 정보 → 실행**을 누릅니다.
 - 프로젝트와 배치는 `%APPDATA%\clockcfg\`에 저장됩니다. 새 버전은 이전 폴더를 지우고 새로 풀면 되고, 저장한 프로젝트는 남습니다.

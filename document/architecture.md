@@ -53,11 +53,11 @@
   - `libraries.test.ts`: `chips/`와 라이브러리가 있는 모든 칩. 칩 이름이나 노드 이름을 쓰지 않습니다. 없으면 건너뜁니다.
   - 실패하면 그 순간의 화면을 임시 디렉터리에 PNG로 남기고 경로를 출력합니다. 페이지의 예외나 `console.error`도 실패입니다.
 - `npm run package`: 설치 파일을 만듭니다(`src/tools/package.ts`). 새 도구 없이 `node_modules`의 Electron과 시스템의 `dpkg-deb`를 씁니다. 앱은 `resources/app/`에 저장소와 같은 구조로 들어가므로 경로 계산이 같습니다. 테스트와 개발용 파일은 넣지 않습니다. 풀어낸 패키지를 GUI 테스트로 검사하려면 `CLOCKCFG_APP=<풀어낸 곳>/opt/clockcfg/clockcfg npm run test:gui`를 실행합니다.
-- `npm run package -- --windows`: Windows용 `.zip`을 만듭니다. Electron은 `node_modules`와 같은 버전의 Windows용을 받아 씁니다. `clockcfg.exe`의 아이콘과 버전 정보는 `resedit`(개발용 패키지)로 바꿉니다.
+- `npm run package -- --windows`: Windows용 `.zip`을 만듭니다. Windows에서는 `--windows` 없이도 `.zip`이고, `x64`, `arm64`를 붙이면 CPU별로 만듭니다. 압축은 Linux에서는 `zip`/`unzip`, Windows에서는 기본으로 있는 `tar.exe`를 씁니다. Electron은 `node_modules`와 같은 버전의 Windows용을 받아 씁니다. `clockcfg.exe`의 아이콘과 버전 정보는 `resedit`(개발용 패키지)로 바꿉니다.
 - `npx electron scripts/make-icon.cjs`: `packaging/clockcfg.svg`로 `clockcfg.ico`를 만듭니다. 그림을 바꿨을 때만 실행합니다. 화면이 없는 Linux에서는 `--ozone-platform=headless`를 붙입니다.
 - `npm run build:addon:win`: Windows용 애드온을 MinGW로 만듭니다(`scripts/build-addon-win.sh`). Node-API 함수는 애드온을 불러온 프로그램(`clockcfg.exe`)에서 찾습니다(`native/mingw_host.c`).
 - Windows용을 Linux에서 검사하려면 Wine 12 이상에서 Windows용 Node로 테스트를 실행합니다. GUI 테스트에는 `CLOCKCFG_APP`과 `CLOCKCFG_APP_ARGS="--no-sandbox --disable-gpu"`를 줍니다. Wine 10에서는 Electron이 창을 만들지 못하고 멈춥니다.
-- `npm run build:addon`: node-gyp로 `native/`를 빌드합니다. Node-API라서 Node와 Electron에서 같은 바이너리를 씁니다.
+- `npm run build:addon`: node-gyp로 `native/`를 빌드합니다(`scripts/build-addon.mjs`). `npm run build:addon x64 arm64`처럼 CPU를 고를 수 있습니다. node-gyp의 출력 폴더는 `native/build/`로 고정되어 있어서, 끝나면 `native/build-<platform>-<arch>/`로 옮깁니다. 앱은 자기 플랫폼의 폴더에서 애드온을 찾습니다. Node-API라서 Node와 Electron에서 같은 바이너리를 씁니다.
 - 칩셋 드라이버(clk_sim 라이브러리)는 빌드하지 않고 `prebuilt/lib/<platform>-<arch>/`의 파일을 씁니다.
 - `npm run chipgen -- <target>...`: clk_sim 라이브러리에서 칩 정의를 생성합니다.
 
