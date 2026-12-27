@@ -137,32 +137,12 @@ npm run chipgen -- <target> --lib-dir <dir> --out <dir>
 - preset의 항목은 파일에 적힌 순서대로 적용합니다. PLL의 기준 클럭을 PLL보다 먼저 적어야 합니다.
 - `port: true`가 되는 클럭: PLL, PLL이나 소스를 바로 나누는 분주기(자기 gate가 있는 PLL 분주기는 제외), 발진기의 gate, 사용하는 곳이 4개보다 많은 클럭(같은 block의 gate만 12개 이하로 쓰면 제외), 선이 다른 노드를 지나가게 되는 클럭.
 - 레지스터와 노드 한계(`limit`)는 생성하지 않습니다.
+- preset이 없으면 PLL이 꺼진 reset 상태가 기본값이 되어 `npm test`의 일부가 실패합니다.
 - `chips/defaults/<target>/<preset>/`이 있으면 `preset.yaml`과 그 안의 `*.json`(클럭별 설정)을 합쳐 라이브러리에 적용한 뒤 각 노드의 `default`에 씁니다. `preset.yaml`의 `summary_log`에 Linux `clk_summary` 출력 파일을 적으면 그 값도 씁니다. 기본 preset은 `default: true`가 있는 것이고, 없으면 이름순 첫 번째입니다.
 
-## 새 칩셋 추가하기
+## 새 칩셋 추가, 라이브러리 교체
 
-1. 시뮬레이터에서 빌드한 `libclk_sim_<target>.so`를 `prebuilt/lib/<platform>-<arch>/`에 넣습니다(아래 참고). 헤더는 칩셋이 늘어도 바뀌지 않습니다.
-2. `npm run chipgen -- <target>`으로 `chips/<target>/`을 생성합니다. 코드 수정은 필요 없습니다.
-3. `npm test`를 실행합니다. `driver.test.ts`와 `register-sequence.test.ts`는 설치된 모든 라이브러리에 대해 기본 상태에 오류와 note가 없는지 등을 확인합니다.
-
-`.gitignore`는 칩 정의와 preset(`chips/`), 라이브러리(`prebuilt/lib/`)를 제외합니다. 특정 칩에만 맞는 테스트는 `src/test/<이름>.local.test.ts`에 두면 `npm test`로 실행되지만 커밋되지 않습니다.
-
-## 라이브러리 빌드와 교체
-
-라이브러리는 빌드한 머신의 플랫폼에서만 열립니다. 쓰려는 플랫폼에서 빌드해 해당 폴더에 복사합니다. 아래의 `SIM_DIST`는 시뮬레이터 빌드 결과 디렉터리입니다.
-
-```
-dir=prebuilt/lib/$(node -p 'process.platform + "-" + process.arch')
-mkdir -p "$dir" && cp "$SIM_DIST"/lib/* "$dir"/
-```
-
-Windows용 DLL은 Linux에서 MinGW로 만들 수 있습니다. 시뮬레이터 저장소에서 `library/build.sh --windows`를 실행하면 `library/build/windows/dist/lib/`에 생깁니다.
-
-```
-mkdir -p prebuilt/lib/win32-x64 && cp "$SIM_DIST"/lib/*.dll prebuilt/lib/win32-x64/
-```
-
-ARM64 Windows용 DLL은 `prebuilt/lib/win32-arm64/`에 넣습니다. x64와 ARM64 DLL은 서로 바꿔 쓸 수 없습니다.
+순서와 명령은 [새 칩셋 추가](guide/new-chip.md)에 있습니다. 헤더, 애드온, 화면의 코드는 바뀌지 않습니다.
 
 ## 앱 동작
 
