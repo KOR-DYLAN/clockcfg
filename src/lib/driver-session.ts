@@ -54,6 +54,7 @@ class DriverError extends Error {}
 export class DriverSession {
     readonly name: string;
     private shared: Map<string, Set<string>> | null = null;
+    private indexed: Set<string> | null = null;
     private registers?: Set<number>[];
 
     constructor(private readonly sim: ClkSimSession) {
@@ -152,6 +153,13 @@ export class DriverSession {
     getParent(name: string): string | undefined {
         const [status, parent] = this.sim.getParent(this.id(name));
         return status === CLK_SIM_OK ? this.nameOf(parent) : undefined;
+    }
+
+    /** The inputs a clock can select; empty if it has no selector. */
+    inputs(name: string): string[] {
+        const [status, inputs] = this.sim.getPossibleParents(this.id(name));
+        const names = (status === CLK_SIM_OK ? inputs : []).map((id) => this.nameOf(id));
+        return names.length > 1 ? names.filter((n) => n !== undefined) : [];
     }
 
     /** The input a clock runs from; `expected` decides between inputs of the same rate. */
@@ -318,6 +326,39 @@ export class DriverSession {
             this.shared = new Map([...users].filter(([, clocks]) => clocks.size > 1));
         }
         return this.shared;
+    }
+
+    /**
+     * "block+offset" of the registers that show one of several clocks at a time, which a write
+     * selects: what they hold depends on the clock that was looked at last. Changes registers.
+     */
+    indexedRegisters(): Set<string> {
+        if (!this.indexed) {
+            const indexed = new Set<string>();
+            const shared = this.sharedRegisters();
+            const blocks = this.memoryMap().blocks.map((b) => b.name);
+            this.reset();
+            // clocks with different settings, so that they can be told apart
+            for (const name of this.sim.nodeNames()) {
+                this.setRate(name, PROBE_RATE);
+                this.setEnable(name, true);
+            }
+            for (const [key, clocks] of shared) {
+                const at = key.lastIndexOf('+');
+                const block = blocks.indexOf(key.slice(0, at));
+                const seen = new Set<number>();
+                for (const clock of clocks) {
+                    this.getEnable(clock);
+                    this.getRate(clock);
+                    seen.add(this.readRegister(block, Number(key.slice(at + 1))));
+                }
+                if (seen.size > 1) {
+                    indexed.add(key);
+                }
+            }
+            this.indexed = indexed;
+        }
+        return this.indexed;
     }
 
     /**

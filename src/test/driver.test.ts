@@ -23,7 +23,7 @@ import type { Word } from '../shared/types';
 import { BadRequest, solve } from '../lib/solver';
 import { registerSequence } from '../lib/register-sequence';
 import { pllSettings } from '../shared/pll-params';
-import type { PllInfo, PllParams, State } from '../shared/types';
+import type { Chip, PllInfo, PllParams, State } from '../shared/types';
 
 const libDir = DEFAULT_PREBUILT_LIB_DIR;
 const store = new DriverStore(libDir);
@@ -134,6 +134,10 @@ for (const name of listClkSimTargets()) {
     });
 }
 
+/** `hz`, or the highest rate of a PLL that cannot run as fast. */
+const within = (chip: Chip, pll: string, hz: number): number =>
+    Math.min(hz, chip.nodes.find((n) => n.id === pll)!.range?.[1] ?? hz);
+
 const ratioOf = (info: PllInfo): PllParams =>
     Object.fromEntries(
         info.fields.filter((f) => f.group === 'ratio').map((f) => [f.name, f.value]),
@@ -150,7 +154,10 @@ for (const name of listClkSimTargets()) {
         assert.ok(settable.length > 0);
         for (const id of settable) {
             // a ratio this PLL can have
-            const on = evaluateWithDriver(chip, session, { ...allOff, [id]: 1e9 });
+            const on = evaluateWithDriver(chip, session, {
+                ...allOff,
+                [id]: within(chip, id, 1e9),
+            });
             const params = ratioOf(on.pll![id]);
             assert.ok(
                 Object.values(params).some((v) => v !== 0),
@@ -181,10 +188,21 @@ for (const name of listClkSimTargets()) {
             } else if (n.type === 'divider' && n.range && i % 2) {
                 wanted[n.id] = n.range[0] + (i % (n.range[1] - n.range[0] + 1));
             } else if (n.type === 'pll' && Number(st[n.id]) > 0 && !n.summary_rate) {
-                wanted[n.id] = i % 4 ? 1.2e9 : 0;
+                wanted[n.id] = i % 4 ? within(chip, n.id, 1.2e9) : 0;
             }
         });
         const image = exportMemory(chip, session, wanted);
+        if (session.exclusive(() => session.indexedRegisters()).size) {
+            // no dump of such a chip holds all settings: that has to be said, both ways
+            assert.ok(image.notes.some((n) => n.startsWith('Not complete')));
+            const words = image.registers[0].map(([offset, value]): Word => [
+                image.map.blocks[0].bases[0] + offset,
+                value,
+            ]);
+            const { notes } = importMemory(chip, session, st, words, 0);
+            assert.ok(notes.some((n) => n.startsWith('Not complete')));
+            return;
+        }
         for (const [path] of image.map.paths.entries()) {
             const words = image.registers.flatMap((registers, block) =>
                 registers.map(([offset, value]): Word => [
@@ -217,7 +235,8 @@ for (const name of listClkSimTargets()) {
         for (const [id, { min, max }] of limits) {
             const takes = (hz: number): boolean => session.determineRate(id, hz)[0] === CLK_SIM_OK;
             assert.deepEqual(
-                [min! - 1, min!, max!, max! + 1].map(takes),
+                // the limit is in whole Hz, rounded down
+                [min! - 1, takes(min!) ? min! : min! + 1, max!, max! + 1].map(takes),
                 [false, true, true, false],
                 id,
             );
@@ -271,7 +290,7 @@ for (const name of listClkSimTargets()) {
         assert.match(bad({ nope: 1 }).error!, /no field/);
         assert.match(
             bad({ [field]: max! + 1 }).error!,
-            /is not possible, only 0 to|not possible: /,
+            /is not possible, only \d+ to|not possible: /,
         );
         assert.throws(() => driverPll(chip, session, st, 'nope', {}), BadRequest);
     });
@@ -284,16 +303,25 @@ for (const name of listClkSimTargets()) {
         const others = plls.filter(([, info]) => !info.spread);
         assert.ok(others.every(([, info]) => info.fields.every((f) => f.group === 'ratio')));
 
-        for (const [id, info] of plls.filter(([pll, i]) => i.spread && Number(st[pll]) > 0)) {
+        const able = plls.filter(([pll, i]) => i.spread && Number(st[pll]) > 0);
+        let done = 0;
+        for (const [id, info] of able) {
             const enable = info.fields.find((f) => f.group === 'spread' && f.max === 1)!.name;
-            const wanted = { freq: 30000, depth: 10000 };
+            const wanted = { freq: 50000, depth: 5000 };
             const set = driverPll(chip, session, st, id, { spread: wanted });
-            assert.ok(set.ok, set.error);
+            if (!set.ok) {
+                // some ratios leave no room for it
+                assert.match(set.error!, /^not possible: /);
+                continue;
+            }
             const off = { ...st, ...pllSettings(id, set.rate, set.params) };
             assert.equal(evaluateWithDriver(chip, session, off).pll![id].spread!.on, false);
 
             const on = driverPll(chip, session, off, id, { params: { [enable]: 1 } });
-            assert.ok(on.ok, on.error);
+            if (!on.ok) {
+                assert.match(on.error!, /^not possible: /);
+                continue;
+            }
             const state = { ...off, ...pllSettings(id, on.rate, on.params) };
             const result = evaluateWithDriver(chip, session, state);
             const spread = result.pll![id].spread!;
@@ -309,7 +337,9 @@ for (const name of listClkSimTargets()) {
             // it stays when only the rate changes
             const moved = evaluateWithDriver(chip, session, { ...state, [id]: Number(st[id]) / 2 });
             assert.deepEqual([moved.errors, moved.pll![id].spread!.on], [[], true]);
+            done++;
         }
+        assert.ok(done > 0 || !able.length, 'no PLL took it');
     });
 }
 

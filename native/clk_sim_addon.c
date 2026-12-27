@@ -228,6 +228,21 @@ static napi_value sim_init(napi_env env, napi_callback_info info) {
     return undef;
 }
 
+/* [NOTSUP, null] if the library is too old to have it */
+static napi_value sim_reset(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1];
+    const clk_sim_api_t *api;
+    napi_get_cb_info(env, info, &argc, argv, 0, 0);
+    api = argc >= 1 ? get_api(env, argv[0]) : 0;
+    if (!api) {
+        THROW(env, "api handle expected");
+    }
+    NEED(api, reset);
+    api->reset();
+    return result(env, CLK_SIM_OK, 0);
+}
+
 static napi_value sim_deinit(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value argv[1], undef;
@@ -905,6 +920,7 @@ static napi_value init(napi_env env, napi_value exports) {
                {"lock", sim_lock_fn},
                {"unlock", sim_unlock_fn},
                {"init", sim_init},
+               {"reset", sim_reset},
                {"deinit", sim_deinit},
                {"getVersion", get_version},
                {"getNumNodes", get_num_nodes},

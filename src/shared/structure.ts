@@ -15,6 +15,13 @@ export function inputsOf(node: StructureNode): string[] {
 /** The driver clock a node belongs to: selector, divider and gate of one clock share it. */
 export const clockOf = (node: StructureNode): string => node.hw ?? node.id;
 
+/** The gate of an oscillator that can be switched off. `source` is the input of `target`. */
+export function isSourceGate(source: StructureNode, target: StructureNode): boolean {
+    return (
+        source.type === 'source' && target.type === 'gate' && clockOf(source) === clockOf(target)
+    );
+}
+
 /**
  * A divider at the output of a PLL is a part of that PLL and is drawn below it, inside its cell.
  * `source` is the input of `target`.

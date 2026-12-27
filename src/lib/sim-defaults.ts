@@ -108,13 +108,9 @@ export function applyClockEntry(sim: ClkSimSession, entry: ClockJson): void {
     }
 }
 
-/** Same order as the reference tool: PLL entries first, then the rest. */
+/** In the order of the file, like the reference tool: what a clock runs from comes before it. */
 export function applyPerNodeConfig(sim: ClkSimSession, data: PerNodeJson): void {
-    const clocks = data.clocks ?? [];
-    for (const entry of clocks.filter((c) => c.pll)) {
-        applyClockEntry(sim, entry);
-    }
-    for (const entry of clocks.filter((c) => !c.pll)) {
+    for (const entry of data.clocks ?? []) {
         applyClockEntry(sim, entry);
     }
 }
@@ -365,7 +361,7 @@ export function patchDefaultsFromSim(sim: ClkSimSession, nodes: GenLike[]): void
         if (id === undefined) {
             continue;
         }
-        if (n.type === 'source' && n.id === hw && n.freq !== undefined) {
+        if (n.type === 'source' && n.freq !== undefined) {
             const [, hz] = sim.getRate(id);
             n.freq = hz;
             n.default = hz;

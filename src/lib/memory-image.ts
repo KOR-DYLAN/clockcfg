@@ -18,12 +18,30 @@ const listed = (names: string[]): string =>
     names.slice(0, NAMED).join(', ') +
     (names.length > NAMED ? ` and ${names.length - NAMED} more` : '');
 
+/** What an image of the registers cannot hold; empty if it holds everything. */
+function indexedNote(session: DriverSession, words: { block: string; offset: number }[]): string[] {
+    const indexed = session.indexedRegisters();
+    const found = words
+        .filter(({ block, offset }) => indexed.has(`${block}+${offset}`))
+        .map(({ block, offset }) => `${block} + 0x${offset.toString(16)}`);
+    return found.length
+        ? [
+              `Not complete: ${listed([...new Set(found)])} show one clock at a time, so a dump ` +
+                  'does not hold the settings of the others.',
+          ]
+        : [];
+}
+
 /** The registers of a configuration. */
 export function exportMemory(chip: Chip, session: DriverSession, state: unknown): MemoryExport {
     const effective = normalizeState(chip, state).state;
     const map = session.memoryMap();
     return session.exclusive(() => {
         const clocks = session.clockRegisters();
+        const all = map.blocks.flatMap(({ name }, block) =>
+            [...clocks[block]].map((offset) => ({ block: name, offset })),
+        );
+        const incomplete = indexedNote(session, all);
         const problems: { id: string; msg: string }[] = [];
         applyState(chip, session, effective, problems);
         const registers = map.blocks.map(({ size }, block) => {
@@ -40,6 +58,7 @@ export function exportMemory(chip: Chip, session: DriverSession, state: unknown)
         const notes = wrong.length
             ? [`Not set as shown, because the settings have errors: ${listed(wrong)}.`]
             : [];
+        notes.push(...incomplete);
         // their rate is known from elsewhere, but not the ratio
         const unknown = chip.nodes
             .filter((n) => n.type === 'pll' && Number(effective[n.id]) > 0)
@@ -125,11 +144,29 @@ export function importMemory(
     }
 
     return session.exclusive(() => {
+        const indexed = session.indexedRegisters();
+        const nameOf = (block: number): string => map.blocks[block].name;
+        const loaded = [...written.values()];
+        const incomplete = indexedNote(
+            session,
+            loaded.map(([block, offset]) => ({ block: nameOf(block), offset })),
+        );
         applyState(chip, session, effective, []);
         const before = readSettings(chip, session, effective);
         applyState(chip, session, effective, []);
-        for (const [block, offset, value] of written.values()) {
-            session.writeRegister(block, offset, value);
+        for (const [block, offset, value] of loaded) {
+            // one that has the value already may do something when it is written, such as clear
+            const same = session.readRegister(block, offset) === value;
+            if (!same && !indexed.has(`${nameOf(block)}+${offset}`)) {
+                session.writeRegister(block, offset, value);
+            }
+        }
+        const refused = loaded
+            .filter(([block, offset]) => !indexed.has(`${nameOf(block)}+${offset}`))
+            .filter(([block, offset, value]) => session.readRegister(block, offset) !== value)
+            .map(([block, offset]) => `${nameOf(block)} + 0x${offset.toString(16)}`);
+        if (refused.length) {
+            incomplete.push(`These registers did not take the loaded value: ${listed(refused)}.`);
         }
         const wanted = rates(chip, session);
         const after = readSettings(chip, session, effective);
@@ -148,6 +185,7 @@ export function importMemory(
                       `something that cannot be set here: ${listed(different.map(([id]) => id))}.`,
               ]
             : [];
+        notes.unshift(...incomplete);
         return { ...result, ok: true, state: next, changes: stateChanges(effective, next), notes };
     });
 }

@@ -17,6 +17,7 @@ import {
 /** Adjustable range offered for an external clock input (Hz). */
 const EXTERNAL_RANGE: [number, number] = [0, 2000000000];
 
+const SOURCE_SUFFIX = '_src';
 const SELECTOR_SUFFIX = '_sel';
 const DIVIDER_SUFFIX = '_div';
 
@@ -36,7 +37,10 @@ function fail(message: string): never {
 const startDivisor = (raw: number, range: [number, number] | null): number =>
     range ? Math.min(Math.max(raw, range[0]), range[1]) + 1 : raw + 1;
 
-/** Smallest and largest raw divider field the library accepts, probing 0, 1 and 2^k - 1. */
+/**
+ * Smallest and largest raw divider field the library accepts, probing 0, 1 and 2^k - 1, and from
+ * the largest of these upwards for a divider that does not use its whole field.
+ */
 function probeDivider(sim: ClkSimSession, id: number, current: number): [number, number] | null {
     const ok = (raw: number): boolean => sim.divSetValue(id, raw)[0] === CLK_SIM_OK;
     let min = -1;
@@ -50,6 +54,11 @@ function probeDivider(sim: ClkSimSession, id: number, current: number): [number,
         const raw = 2 ** bits - 1;
         if (ok(raw)) {
             max = raw;
+        }
+    }
+    for (let step = (max + 1) / 2; step >= 1; step /= 2) {
+        if (ok(max + step)) {
+            max += step;
         }
     }
     sim.divSetValue(id, current);
@@ -84,10 +93,29 @@ export function readTree(sim: ClkSimSession): GenNode[] {
         const has = (cap: number): boolean => (info.caps & cap) !== 0;
 
         if (!info.numParents) {
-            const source: GenNode = { id: name, type: 'source', label: name, freq: hz, block };
-            nodes.push(
-                has(CLK_SIM_CAP_RATE) ? { ...source, range: EXTERNAL_RANGE, unit: 'Hz' } : source,
-            );
+            // an oscillator that can be switched off is a source with a gate behind it
+            const gated = has(CLK_SIM_CAP_ENABLE);
+            const sourceId = gated ? name + SOURCE_SUFFIX : name;
+            nodes.push({
+                id: sourceId,
+                type: 'source',
+                label: gated ? name + ' src' : name,
+                freq: hz,
+                ...(has(CLK_SIM_CAP_RATE) && { range: EXTERNAL_RANGE, unit: 'Hz' }),
+                ...(gated && { hw: name }),
+                block,
+            });
+            if (gated) {
+                const [, on] = sim.getEnable(id);
+                nodes.push({
+                    id: name,
+                    type: 'gate',
+                    label: name,
+                    in: sourceId,
+                    default: on,
+                    block,
+                });
+            }
             continue;
         }
 
@@ -169,7 +197,8 @@ export function readTree(sim: ClkSimSession): GenNode[] {
     for (const n of nodes) {
         if (ids.has(n.id)) {
             fail(
-                `duplicate node id '${n.id}' (a name ending in '${SELECTOR_SUFFIX}' or '${DIVIDER_SUFFIX}'?)`,
+                `duplicate node id '${n.id}' (a name ending in ` +
+                    `'${SOURCE_SUFFIX}', '${SELECTOR_SUFFIX}' or '${DIVIDER_SUFFIX}'?)`,
             );
         }
         ids.add(n.id);

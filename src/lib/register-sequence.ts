@@ -18,7 +18,7 @@ import { CLK_SIM_OK } from './clk-sim';
 import { normalizeState } from './clock-model';
 import { evaluateWithDriver } from './driver';
 import { applyState } from './driver-apply';
-import { type DriverSession, hwOf, type RegWrite } from './driver-session';
+import { type DriverSession, hwOf, PROBE_RATE, type RegWrite } from './driver-session';
 import { BadRequest } from './solver';
 
 /** Wait after a write if the library does not tell the time. */
@@ -35,21 +35,40 @@ function ownBits(
     session: DriverSession,
     clock: string,
     other: string,
-    address: number,
+    { address, block, offset }: RegWrite,
     path: number,
 ): number {
+    const index = session.memoryMap().blocks.findIndex((b) => b.name === block);
     const read = (): number | undefined =>
         session.registerWrites(other, path)[1].find((w) => w.address === address)?.value;
 
+    // an input that is not running cannot be selected
+    const inputs = session.inputs(clock);
+    for (const input of inputs) {
+        if (!(session.getRate(input)[1] > 0)) {
+            session.setRate(input, PROBE_RATE);
+        }
+        session.setEnable(input, true);
+    }
     let mask = 0;
     let before = read();
+    let held = session.readRegister(index, offset);
     const compare = (): void => {
         const now = read();
         if (before !== undefined && now !== undefined) {
             mask |= before ^ now;
         }
         before = now;
+        // what the library lists for the other clock can hide it: "how to turn it on"
+        const holds = session.readRegister(index, offset);
+        mask |= held ^ holds;
+        held = holds;
     };
+    for (const input of inputs) {
+        if (session.setParent(clock, input) === CLK_SIM_OK) {
+            compare();
+        }
+    }
     const [gate, on] = session.getEnable(clock);
     if (gate === CLK_SIM_OK) {
         session.setEnable(clock, !on);
@@ -58,9 +77,11 @@ function ownBits(
         compare();
     }
     for (let bit = 0; bit < DIVIDER_BITS; bit++) {
-        // a library may refuse some values
-        if (session.setDiv(clock, 2 ** bit + 1) === CLK_SIM_OK) {
-            compare();
+        // a library may refuse some values; some dividers only take powers of two
+        for (const divisor of [2 ** bit, 2 ** bit + 1]) {
+            if (session.setDiv(clock, divisor) === CLK_SIM_OK) {
+                compare();
+            }
         }
     }
     return mask >>> 0;
@@ -123,6 +144,7 @@ export function registerSequence(
     const effective = normalizeState(chip, state).state;
     return session.exclusive(() => {
         const shared = session.sharedRegisters();
+        const indexed = session.indexedRegisters();
         const problems: { id: string; msg: string }[] = [];
         applyState(chip, session, effective, problems);
 
@@ -174,17 +196,31 @@ export function registerSequence(
             return { ...w, wait };
         });
 
+        // Bits that are written but cannot be read back, such as a key or a command: the write needs
+        // them, but reading the register first does not give them.
+        const blocks = session.memoryMap().blocks.map((b) => b.name);
+        const unread = steps.map(
+            (s) => (s.value & ~session.readRegister(blocks.indexOf(s.block), s.offset)) >>> 0,
+        );
+
         // last, because looking for the bits changes the settings
-        for (const step of steps) {
-            const others = [...(shared.get(`${step.block}+${step.offset}`) ?? [])];
+        for (const [i, step] of steps.entries()) {
+            const others = [...(shared.get(wordKey(step)) ?? [])];
             const other = others.find((name) => name !== step.clock);
-            if (other === undefined) {
+            // the value of an indexed register says which clock it is for
+            if (other === undefined || indexed.has(wordKey(step))) {
                 continue;
             }
-            const mask = ownBits(session, step.clock, other, step.address, path);
+            // Some settings can be written only once, so trying does not show their bits. They are
+            // what is new since the write for the clock before.
+            const earlier = steps.slice(0, i).findLast((s) => wordKey(s) === wordKey(step));
+            const changed =
+                earlier && earlier.clock !== step.clock ? earlier.value ^ step.value : 0;
+            const mask = ownBits(session, step.clock, other, step, path) | changed;
             if (mask) {
-                step.mask = mask;
-            } else {
+                step.mask = (mask | unread[i]) >>> 0;
+            } else if (step.value !== unread[i]) {
+                // (a register that keeps nothing changes only what the value says)
                 notes.push(
                     `${step.register} is shared with ${others.length - 1} other clocks and is ` +
                         'written as a whole, with their current settings.',
@@ -206,6 +242,78 @@ const listed = (names: string[]): string =>
 type Image = Map<string, number>;
 
 const wordKey = (w: { block: string; offset: number }): string => `${w.block}+${w.offset}`;
+
+const isOffIn = (n: ClockNode, state: State): boolean =>
+    (n.type === 'gate' && !state[n.id]) || (n.type === 'pll' && !(Number(state[n.id]) > 0));
+
+/**
+ * What to write to the registers of a clock that is off, by "block+offset". `writes` is what the
+ * library lists, and that is how the clock is turned on. Needs the settings in the simulator.
+ */
+function offWrites(
+    session: DriverSession,
+    clock: string,
+    writes: RegWrite[],
+    indexed: Set<string>,
+): Map<string, number> {
+    const blocks = session.memoryMap().blocks.map((b) => b.name);
+    const read = (): Map<string, number> => {
+        // an indexed register shows the clock that was looked at last
+        session.getRate(clock);
+        session.getEnable(clock);
+        return new Map(
+            writes.map((w) => [
+                wordKey(w),
+                session.readRegister(blocks.indexOf(w.block), w.offset),
+            ]),
+        );
+    };
+    const off = read();
+    session.setEnable(clock, true);
+    const on = read();
+    session.setEnable(clock, false);
+    return new Map(
+        writes.map((w) => {
+            const key = wordKey(w);
+            const shows = indexed.has(key) || on.get(key) !== off.get(key);
+            // bits that never read back, such as a key or a command, are needed to write at all
+            const unread = shows ? w.value & ~on.get(key)! : 0;
+            return [key, (off.get(key)! | unread) >>> 0];
+        }),
+    );
+}
+
+/**
+ * The clocks that differ from the settings `to` after `steps` were written in the simulator that
+ * has the settings `from`. The registers alone do not tell: some do more than keep a value.
+ */
+function replay(
+    chip: Chip,
+    session: DriverSession,
+    from: State,
+    to: State,
+    steps: RegisterStep[],
+): string[] {
+    const clocks = [...new Set(chip.nodes.map(hwOf))].filter((clock) => session.has(clock));
+    const outputs = (): string[] =>
+        clocks.map((clock) => `${session.getRate(clock)[1]} ${session.getEnable(clock)[1]}`);
+    const blocks = session.memoryMap().blocks.map((b) => b.name);
+
+    applyState(chip, session, to, []);
+    const wanted = outputs();
+    applyState(chip, session, from, []);
+    // the board provides the external clocks
+    for (const n of chip.nodes.filter((n) => n.type === 'source' && n.range)) {
+        session.setRate(hwOf(n), Number(to[n.id]));
+    }
+    for (const { block, offset, value, mask } of steps) {
+        const index = blocks.indexOf(block);
+        const old = mask === undefined ? 0 : session.readRegister(index, offset) & ~mask;
+        session.writeRegister(index, offset, (old | (value & (mask ?? 0xffffffff))) >>> 0);
+    }
+    const now = outputs();
+    return clocks.filter((_, i) => now[i] !== wanted[i]);
+}
 
 /** A setting in a comment of a script, so without special characters. */
 function settingText(node: ClockNode, value: Value | null): string {
@@ -263,6 +371,7 @@ export function changeSequence(
 
     return session.exclusive(() => {
         const shared = session.sharedRegisters();
+        const indexed = session.indexedRegisters();
         const clockWords = session.clockRegisters();
         const image = (): Image => {
             const words: Image = new Map();
@@ -287,8 +396,22 @@ export function changeSequence(
         const last = image();
 
         const lists = new Map([...wanted].map((clock) => [clock, writesOf(clock)]));
+        const switchedOff = (clock: string): boolean =>
+            chip.nodes.some(
+                (n) => n.type !== 'source' && hwOf(n) === clock && isOffIn(n, after.state),
+            );
+        const offValues = new Map(
+            [...wanted]
+                .filter(switchedOff)
+                .map((clock) => [clock, offWrites(session, clock, lists.get(clock)!, indexed)]),
+        );
         const isChanged = (clock: string): boolean =>
-            lists.get(clock)!.some((w) => first.get(wordKey(w)) !== last.get(wordKey(w)));
+            lists
+                .get(clock)!
+                .some(
+                    (w) =>
+                        indexed.has(wordKey(w)) || first.get(wordKey(w)) !== last.get(wordKey(w)),
+                );
         const same = [...wanted].filter((clock) => !isChanged(clock));
         if (same.length) {
             notes.push(
@@ -320,16 +443,23 @@ export function changeSequence(
                     return `${name === clock ? '' : name + ' '}${text(d.a)} -> ${text(d.b)}`;
                 })
                 .join(', ');
-            const isOff = nodes.some((n) => n.type === 'gate' && !after.state[n.id]);
+            const isOff = nodes.some((n) => isOffIn(n, after.state));
             const wait = session.settleTime(clock) ?? DEFAULT_SETTLE_US;
             const writes = lists.get(clock)!;
             writes.forEach((w, i) => {
                 // The library lists how a clock is turned on, also for one that is off: what is
                 // in the register at the end counts.
                 const isLast = !writes.slice(i + 1).some((x) => wordKey(x) === wordKey(w));
-                const value = isLast ? last.get(wordKey(w))! : w.value;
-                if (isOff && !isLast) {
-                    return;
+                const held = last.get(wordKey(w))!;
+                const isIndexed = indexed.has(wordKey(w));
+                // some registers only act when they are written and do not keep the value
+                const acts = !isOff && (w.value & ~held) !== 0;
+                let value = isLast && !isIndexed && !acts ? held : w.value;
+                if (isOff) {
+                    if (!isLast && !isIndexed) {
+                        return;
+                    }
+                    value = isLast ? offValues.get(clock)!.get(wordKey(w))! : w.value;
                 }
                 const detail = value === w.value ? w.detail : 'off';
                 steps.push({ ...w, value, detail, wait, change });
@@ -373,13 +503,14 @@ export function changeSequence(
         for (const step of steps) {
             const others = [...(shared.get(wordKey(step)) ?? [])];
             const other = others.find((name) => name !== step.clock);
-            if (other === undefined) {
+            if (other === undefined || indexed.has(wordKey(step))) {
                 continue;
             }
             // looking for the bits changes the settings, but nothing is read from them any more
-            const mask = ownBits(session, step.clock, other, step.address, path);
+            const mask = ownBits(session, step.clock, other, step, path);
             const bits = (first.get(wordKey(step))! ^ last.get(wordKey(step))!) >>> 0;
-            masks.set(step, mask || bits);
+            const unread = step.value & ~last.get(wordKey(step))!;
+            masks.set(step, ((mask || bits) | unread) >>> 0);
         }
         masks.forEach((mask, step) => (step.mask = mask));
         const memory = new Map(first);
@@ -389,10 +520,14 @@ export function changeSequence(
             memory.set(wordKey(step), ((old & ~mask) | (step.value & mask)) >>> 0);
         }
         const wrong = [...last].filter(([word, value]) => memory.get(word) !== value);
-        if (wrong.length) {
+        const differing = wrong.length
+            ? replay(chip, session, before.state, after.state, steps)
+            : [];
+        if (differing.length) {
             notes.unshift(
                 `Not complete: ${wrong.length} register${wrong.length > 1 ? 's' : ''} ` +
-                    `(${listed(wrong.map(([word]) => word.replace('+', ' + ')))}) would still differ.`,
+                    `(${listed(wrong.map(([word]) => word.replace('+', ' + ')))}) would still ` +
+                    `differ, and with them ${listed(differing)}.`,
             );
         }
         if (steps.length) {

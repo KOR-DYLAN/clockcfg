@@ -13,6 +13,7 @@
  */
 import type { Chip, ClockNode, Issue, PllField, PllParams, State, Value } from '../shared/types';
 import { paramsOf } from '../shared/pll-params';
+import { isSourceGate } from '../shared/structure';
 import { CLK_SIM_NODE, CLK_SIM_NOTSUP, CLK_SIM_OK } from './clk-sim';
 import { type DriverSession, hwOf } from './driver-session';
 import { valueProblem } from './problems';
@@ -83,17 +84,47 @@ function setPllParams(target: Target, n: ClockNode, hz: number): void {
     if (!Object.keys(all).length || setRatio(session, hw, all, hz)) {
         return;
     }
-    session.setRate(hw, hz);
+    setPllRate(session, hw, hz);
     const status = session.setParams(hw, pick('spread'));
     if (status !== CLK_SIM_OK) {
         report(target, n, 'spread spectrum is not possible', status);
     }
 }
 
+/**
+ * Sets a PLL to a rate it had before. The library reports whole Hz, rounded down, so a rate it
+ * reported can be a little lower than what the PLL makes, and asking for it gives the next setting
+ * below. Then 1 Hz more leads back to it.
+ */
+function setPllRate(session: DriverSession, hw: string, hz: number): number {
+    const status = session.setRate(hw, hz);
+    if (status !== CLK_SIM_OK || session.getRate(hw)[1] === hz) {
+        return status;
+    }
+    if (session.setRate(hw, hz + 1) === CLK_SIM_OK && session.getRate(hw)[1] === hz) {
+        return CLK_SIM_OK;
+    }
+    return session.setRate(hw, hz);
+}
+
 function setPll(target: Target, n: ClockNode, hz: number): void {
     const { session, wanted } = target;
     const hw = hwOf(n);
-    const enable = session.setEnable(hw, hz > 0);
+    let enable = session.setEnable(hw, hz > 0);
+    if (enable !== CLK_SIM_OK && hz > 0) {
+        // some PLLs do not start without a ratio
+        const status = session.setRate(hw, hz);
+        if (status === CLK_SIM_OK) {
+            enable = session.setEnable(hw, true);
+        } else if (enable !== CLK_SIM_NODE && enable !== CLK_SIM_NOTSUP) {
+            const params = paramsOf(wanted, n.id);
+            if (!Object.keys(params).length || !setRatio(session, hw, params, hz)) {
+                reportRate(target, n, hz, status);
+                return;
+            }
+            enable = session.setEnable(hw, true);
+        }
+    }
     // some PLLs have no enable control; they are only configured through set_rate
     const noEnable = enable === CLK_SIM_NODE || enable === CLK_SIM_NOTSUP;
     if (enable !== CLK_SIM_OK && !noEnable) {
@@ -103,7 +134,7 @@ function setPll(target: Target, n: ClockNode, hz: number): void {
     if (!(hz > 0)) {
         return;
     }
-    const status = session.setRate(hw, hz);
+    const status = setPllRate(session, hw, hz);
     if (status !== CLK_SIM_OK) {
         const summaryOnly =
             status === CLK_SIM_NODE &&
@@ -151,23 +182,41 @@ function setDivider(target: Target, n: ClockNode, final: boolean): void {
     }
 }
 
-function setGate(target: Target, n: ClockNode): void {
-    const value = target.wanted[n.id];
-    const on = typeof value === 'boolean' ? value : !!n.default;
+function isWantedOn(n: ClockNode, wanted: State): boolean {
+    const value = wanted[n.id];
+    return typeof value === 'boolean' ? value : !!n.default;
+}
+
+function setGate(target: Target, n: ClockNode, on = isWantedOn(n, target.wanted)): void {
     const status = target.session.setEnable(hwOf(n), on);
     if (status !== CLK_SIM_OK) {
         report(target, n, `cannot be switched ${on ? 'on' : 'off'}`, status);
     }
 }
 
+/** The nodes a PLL gets its reference clock through. */
+function referencePath(chip: Chip, plls: ClockNode[], wanted: State): Set<ClockNode> {
+    const byId = new Map(chip.nodes.map((n) => [n.id, n]));
+    const path = new Set<ClockNode>();
+    for (const pll of plls) {
+        let n = byId.get(pll.in ?? '');
+        while (n && n.type !== 'pll' && !path.has(n)) {
+            path.add(n);
+            n = byId.get((n.type === 'mux' ? (wanted[n.id] as string) : n.in) ?? '');
+        }
+    }
+    return path;
+}
+
 /**
  * Apply all settings from the power-on state. The library keeps its configuration between calls,
  * and selecting a mux input depends on it (a clock tries to keep its rate, and fails if its
  * divider cannot do that), so without the reset the result would depend on earlier settings.
- * Order: external clocks and PLLs (a mux refuses an input that is not running; a PLL that is off
- * runs at its default rate until the muxes are set), muxes (selecting an input may change the
- * divider of that clock), dividers, the refused muxes once more followed by the dividers again,
- * gates, and last the PLLs that are off.
+ * Order: external clocks, oscillators and PLLs (a mux refuses an input that is not running; an
+ * oscillator that is off runs, and a PLL that is off runs at its default rate, until the muxes are
+ * set), before the PLLs what their reference clock comes through, muxes (selecting an input may
+ * change the divider of that clock), dividers, the refused muxes once more followed by the
+ * dividers again, gates, and last the PLLs and then the oscillators that are off.
  */
 export function applyState(
     chip: Chip,
@@ -181,10 +230,16 @@ export function applyState(
     const plls = chip.nodes.filter((n) => n.type === 'pll');
     const muxes = chip.nodes.filter((n) => n.type === 'mux' && typeof effective[n.id] === 'string');
     const dividers = chip.nodes.filter((n) => n.type === 'divider' && isSet(n));
-    const gates = chip.nodes.filter((n) => n.type === 'gate');
+    const byId = new Map(chip.nodes.map((n) => [n.id, n]));
+    const oscillators = chip.nodes.filter((n) => n.in && isSourceGate(byId.get(n.in)!, n));
+    const gates = chip.nodes.filter((n) => n.type === 'gate' && !oscillators.includes(n));
 
     session.reset();
     sources.forEach((n) => setSource(target, n));
+    oscillators.forEach((n) => setGate(target, n, true));
+    const reference = referencePath(chip, plls, effective);
+    muxes.filter((n) => reference.has(n)).forEach((n) => setMux(target, n));
+    dividers.filter((n) => reference.has(n)).forEach((n) => setDivider(target, n, false));
 
     const parked = plls.filter(
         (n) => !(wantedRate(n, effective) > 0) && asNumber(n.default, 0) > 0,
@@ -216,4 +271,5 @@ export function applyState(
     }
     gates.forEach((n) => setGate(target, n));
     parked.forEach((n) => setPll(target, n, 0));
+    oscillators.filter((n) => !isWantedOn(n, effective)).forEach((n) => setGate(target, n));
 }

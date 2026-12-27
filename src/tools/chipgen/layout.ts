@@ -36,17 +36,27 @@ interface Block {
     height: number;
 }
 
-/** A PLL with its dividers below it, indented: the PLL is what they belong to. */
-function cellBlock(pll: GenNode, dividers: GenNode[]): Block {
+/**
+ * A PLL with its dividers below it, indented: the PLL is what they belong to. `gates` are those of
+ * the dividers, right of them.
+ */
+function cellBlock(pll: GenNode, dividers: GenNode[], gates: GenNode[]): Block {
     const at: Layout = { [pll.id]: { x: TAG_ROOM, y: 0 } };
     let y = nodeHeight(pll);
     for (const d of dividers) {
         y += CELL_GAP;
-        at[d.id] = { x: TAG_ROOM + CELL_INDENT, y };
-        y += nodeHeight(d);
+        const x = TAG_ROOM + CELL_INDENT;
+        at[d.id] = { x, y };
+        const gate = gates.find((g) => g.in === d.id);
+        if (gate) {
+            const level = y + outputPinY(d) - inputPinY(gate, 0);
+            at[gate.id] = { x: x + NODE_WIDTH + PART_GAP, y: level };
+        }
+        y += Math.max(nodeHeight(d), gate ? nodeHeight(gate) : 0);
     }
     const indent = dividers.length ? CELL_INDENT : 0;
-    return { at, width: TAG_ROOM + indent + NODE_WIDTH + BADGE_ROOM, height: y };
+    const right = gates.length ? PART_GAP + NODE_WIDTH : 0;
+    return { at, width: TAG_ROOM + indent + NODE_WIDTH + right + BADGE_ROOM, height: y };
 }
 
 /** Columns in the direction of the clock; a node is level with its input if there is room. */
@@ -95,8 +105,11 @@ function chainBlock(nodes: GenNode[]): Block {
 function blockOf(cluster: GenNode[]): Block {
     const pll = cluster.find((n) => n.type === 'pll');
     const dividers = pll ? (pllCells(cluster).get(pll.id) ?? []) : [];
-    return pll && dividers.length + 1 === cluster.length
-        ? cellBlock(pll, dividers)
+    const gates = dividers.flatMap((d) =>
+        cluster.filter((n) => n.type === 'gate' && n.in === d.id && clockOf(n) === clockOf(d)),
+    );
+    return pll && dividers.length + gates.length + 1 === cluster.length
+        ? cellBlock(pll, dividers, gates)
         : chainBlock(cluster);
 }
 

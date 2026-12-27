@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { ChipStore, loadChip } from '../lib/chip-loader';
 import { ROOT } from '../lib/paths';
 import { NODE_WIDTH, nodeHeight } from '../shared/node-layout';
-import { clockOf, pllCells } from '../shared/structure';
+import { clockOf, inputsOf, pllCells } from '../shared/structure';
 import type { Layout } from '../shared/types';
 import { placeSheet } from '../tools/chipgen/layout';
 import type { GenNode } from '../tools/chipgen/read-tree';
@@ -47,7 +47,17 @@ for (const [dir, name] of chips) {
             assert.ok(byId.get(id)!.port, `${id} is a port`);
             for (const d of dividers) {
                 assert.equal(d.sheet, byId.get(id)!.sheet, d.id);
-                assert.ok(d.port, `${d.id} is a port`);
+                // one with a gate of its own is wired to it: the gate is the output
+                const users = chip.nodes.filter((n) => inputsOf(n).includes(d.id));
+                const hasGate =
+                    users.length === 1 &&
+                    users[0].type === 'gate' &&
+                    clockOf(users[0]) === clockOf(d);
+                assert.equal(!!d.port, !hasGate, `${d.id} is a port`);
+                if (hasGate) {
+                    const [p, q] = [chip.layout[d.id], chip.layout[users[0].id]];
+                    assert.ok(q.x >= p.x + NODE_WIDTH, `${users[0].id} is right of its divider`);
+                }
                 assert.ok(chip.layout[d.id].x > chip.layout[id].x, `${d.id} is indented`);
                 assert.ok(chip.layout[d.id].y > chip.layout[id].y, `${d.id} is below its PLL`);
             }

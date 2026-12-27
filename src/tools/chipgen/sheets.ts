@@ -3,7 +3,14 @@
  * the word structure of the clock names are used ("a_uart0" and "a_uart1" are one family,
  * whatever the words are), so a new chipset needs no code here.
  */
-import { clockOf, clusters, inputsOf, isPllDivider, pllCells } from '../../shared/structure';
+import {
+    clockOf,
+    clusters,
+    inputsOf,
+    isPllDivider,
+    isSourceGate,
+    pllCells,
+} from '../../shared/structure';
 import type { GenNode } from './read-tree';
 
 /** Sheets are split above this many nodes. */
@@ -29,6 +36,18 @@ export interface GenSheet {
 
 const natural = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true });
 
+/** A clock source, or the gate at its output. */
+function isSourceOutput(n: GenNode | undefined, byId: Map<string, GenNode>): boolean {
+    const from = n?.in === undefined ? undefined : byId.get(n.in);
+    return n?.type === 'source' || (!!n && !!from && isSourceGate(from, n));
+}
+
+/** `target` is the gate of the same clock as the PLL divider `source`: the two are one part. */
+function isDividerGate(source: GenNode, target: GenNode, byId: Map<string, GenNode>): boolean {
+    const pll = source.type === 'divider' ? byId.get(source.in!) : undefined;
+    return pll?.type === 'pll' && target.type === 'gate' && clockOf(source) === clockOf(target);
+}
+
 /* ---- ports ---------------------------------------------------------------------------------- */
 
 /**
@@ -49,13 +68,20 @@ export function markPorts(nodes: GenNode[]): void {
         const gateFan =
             list.length <= GATE_FAN_MAX &&
             list.every((u) => u.type === 'gate' && u.block === n.block);
+        const hasGate = list.length === 1 && isDividerGate(n, list[0], byId);
+        const divider = n.type === 'gate' ? byId.get(n.in!) : undefined;
         if (
             n.type === 'pll' ||
-            from?.type === 'pll' ||
-            from?.type === 'source' ||
+            (from?.type === 'pll' && !hasGate) ||
+            (divider && list.length && isDividerGate(divider, n, byId)) ||
+            isSourceOutput(from, byId) ||
+            (n.type !== 'source' && isSourceOutput(n, byId)) ||
             (n.type !== 'source' && list.length > PORT_USERS && !gateFan)
         ) {
             n.port = true;
+        }
+        if (n.type === 'source' && list.length === 1 && isSourceGate(n, list[0])) {
+            n.port = false;
         }
     }
 
@@ -71,7 +97,7 @@ export function markPorts(nodes: GenNode[]): void {
 }
 
 /** Drawn as a wire if both ends are on one sheet; the page shows sources and ports as tags. */
-export const isWire = (source: GenNode): boolean => source.type !== 'source' && !source.port;
+export const isWire = (source: GenNode): boolean => !(source.port ?? source.type === 'source');
 
 const joined = (source: GenNode, target: GenNode): boolean =>
     isWire(source) || isPllDivider(source, target);
@@ -196,7 +222,7 @@ function blockParts(group: GenNode[]): Part[] {
         return taken;
     };
     const infra: Band[] = [
-        { label: 'Clock sources', clusters: take((c) => c.every((n) => n.type === 'source')) },
+        { label: 'Clock sources', clusters: take((c) => c.every((n) => isSourceOutput(n, byId))) },
         { label: 'PLLs', clusters: take((c) => c.some((n) => plls.has(n.id))) },
         {
             label: 'Source dividers',
@@ -204,7 +230,7 @@ function blockParts(group: GenNode[]): Part[] {
                 (c) =>
                     c.length === 1 &&
                     c[0].type === 'divider' &&
-                    byId.get(c[0].in!)?.type === 'source',
+                    isSourceOutput(byId.get(c[0].in!), byId),
             ),
         },
     ].filter((b) => b.clusters.length);

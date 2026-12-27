@@ -32,9 +32,9 @@ function libraryTest(name: string, chip: string, body: (app: App) => Promise<voi
         }));
 }
 
-/** Runs now and has a gate, so that switching it off is a change. */
+/** Runs now and has a gate, so that switching it off is a change. Not an oscillator. */
 const RUNNING_GATE = `t.app.chip.nodes.find((n) => n.type === 'gate' && t.app.state[n.id] &&
-    t.app.result.freq[n.id] > 0).id`;
+    t.app.result.freq[n.id] > 0 && t.node(n.in).type !== 'source').id`;
 
 async function selectGate(app: App): Promise<string> {
     const gate = await app.evaluate<string>(RUNNING_GATE);
@@ -73,7 +73,17 @@ describe('libraries', { concurrency: 3, skip: !installed.length && 'none install
             const text = await app.evaluate<string>(
                 `document.querySelector('.mbox .seqtext').textContent`,
             );
+            const partial = (await app.text('.mbox')).includes('Not complete');
             await app.press('Close');
+            if (partial) {
+                // registers that show one clock at a time: loading says so too
+                await app.click('#loadMemBtn');
+                await app.fill('.memtext', text);
+                await app.until(
+                    `document.querySelector('.mbox').innerText.includes('Not complete')`,
+                );
+                return;
+            }
 
             const gate = await selectGate(app);
             await app.key('Enter');
@@ -129,9 +139,12 @@ describe('libraries', { concurrency: 3, skip: !installed.length && 'none install
             // one field for the rate; it follows the setting
             const field = `document.querySelector('.raterow input').value`;
             assert.equal(await app.evaluate(field), '');
-            await app.fill('.raterow input', '1000');
+            // 1 GHz, or as much as this PLL can do
+            const most = await app.evaluate<number>(`t.node('${pll}').range?.[1] ?? 1e9`);
+            const wanted = Math.min(most, 1e9);
+            await app.fill('.raterow input', String(wanted / 1e6));
             await app.key('Enter');
-            await app.until(`t.app.result.freq['${pll}'] > 900e6`);
+            await app.until(`t.app.result.freq['${pll}'] > ${wanted * 0.9}`);
             const rate = await app.rate(pll);
             assert.equal(await app.setting(pll), rate);
             assert.equal(await app.evaluate(field), String(rate / 1e6));

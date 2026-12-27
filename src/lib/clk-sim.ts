@@ -152,6 +152,8 @@ interface ClkSimAddon {
     lock(): void;
     unlock(): void;
     init(handle: unknown): void;
+    /** NOTSUP if the library is too old. */
+    reset(handle: unknown): ClkSimResult<null>;
     deinit(handle: unknown): void;
     getVersion(handle: unknown): ClkSimResult<ClkSimVersion>;
     getNumNodes(handle: unknown): ClkSimResult<number>;
@@ -254,11 +256,14 @@ export class ClkSimSession {
     }
 
     /**
-     * Back to the power-on state. init() keeps the registers, so they are cleared here (the
-     * register memory of the simulator starts out as zeros).
+     * Back to the power-on state. An older library cannot do that itself: init() keeps the
+     * registers, so they are cleared here (its register memory starts out as zeros).
      */
     reset(): void {
         this.init();
+        if (this.addon.reset(this.handle)[0] === CLK_SIM_OK) {
+            return;
+        }
         for (const [block, size] of this.sfrBlocks()) {
             for (let offset = 0; offset < size; offset += 4) {
                 this.writeSfr(block, offset, 0);

@@ -251,7 +251,8 @@ export function driverRate(
 
     return session.exclusive(() => {
         applyState(chip, session, effective, []);
-        if (target.type === 'pll' && !(asNumber(effective[node], 0) > 0)) {
+        const starts = target.type === 'pll' && !(asNumber(effective[node], 0) > 0);
+        if (starts) {
             // one that is off only passes its input; a rate turns it on. Without an enable
             // control this is refused, and not needed
             session.setEnable(node, true);
@@ -267,6 +268,10 @@ export function driverRate(
         const setStatus = session.setRate(node, rate);
         if (setStatus !== CLK_SIM_OK) {
             return refused(setStatus);
+        }
+        if (starts) {
+            // refused before, if it does not start without a ratio
+            session.setEnable(node, true);
         }
         const [getStatus, hz] = session.getRate(node);
         if (getStatus !== CLK_SIM_OK) {

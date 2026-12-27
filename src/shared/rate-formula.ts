@@ -156,8 +156,12 @@ function stepOf(
     switch (node.type) {
         case 'source':
             return step('source');
-        case 'divider':
-            return step('calculate', 'fin / n', { n: setting(node) });
+        case 'divider': {
+            // Faster than its input: it takes the clock inside the PLL, in front of the divider
+            // the PLL has at its own output.
+            const isInside = nodeOf(input ?? '')?.type === 'pll' && hz * setting(node) > fin + 1e3;
+            return isInside ? step('fixed') : step('calculate', 'fin / n', { n: setting(node) });
+        }
         case 'multiplier':
             return step('calculate', 'fin * n', { n: setting(node) });
         case 'mulcond': {

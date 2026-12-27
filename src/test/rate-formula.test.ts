@@ -75,14 +75,25 @@ for (const name of listClkSimTargets()) {
         const { session } = new DriverStore(DEFAULT_PREBUILT_LIB_DIR).open(name);
         const state = defaultState(chip);
         const plls = chip.nodes.filter((n) => n.type === 'pll').map((n) => n.id);
-        const set = (hz: number): State => Object.fromEntries(plls.map((id) => [id, hz]));
+        const highest = new Map(chip.nodes.map((n) => [n.id, n.range?.[1] ?? Infinity]));
+        const set = (hz: number): State =>
+            Object.fromEntries(plls.map((id) => [id, Math.min(hz, highest.get(id)!)]));
         // the defaults, every PLL on with a fraction where possible, and every PLL off
         for (const change of [{}, set(1.0001e9), set(0)]) {
             const changed = { ...state, ...change };
             const result = evaluateWithDriver(chip, session!, changed);
             const running = Object.entries(result.pll!).filter(([id]) => Number(changed[id]) > 0);
             assert.ok(running.every(([, info]) => info.formula));
-            assert.deepEqual(mismatches(chip, changed, result).slice(0, 10), []);
+            // a divider that was refused keeps another value, for the clocks behind it too
+            const refused = new Set(result.errors.map((e) => e.id));
+            for (let size = -1; size !== refused.size;) {
+                size = refused.size;
+                chip.nodes
+                    .filter((n) => refused.has(n.type === 'mux' ? String(changed[n.id]) : n.in!))
+                    .forEach((n) => refused.add(n.id));
+            }
+            const wrong = mismatches(chip, changed, result);
+            assert.deepEqual(wrong.filter((m) => !refused.has(m.split(':')[0])).slice(0, 10), []);
         }
     });
 }

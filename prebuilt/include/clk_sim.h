@@ -232,6 +232,13 @@ typedef struct clk_sim_api {
     /* Address of an SFR block as the bus master of a MMIO path sees it, and one of its registers. */
     int32_t (*get_sfr_base)(uint32_t block_id, uint32_t path_id, uint64_t *out_base);
     int32_t (*read_sfr)(uint32_t block_id, uint32_t offset, uint32_t *out_value);
+
+    /*
+     * Back to the power-on state: registers, driver and external clocks. init() keeps the
+     * registers, and writing zeros to them is not the same for a chip whose registers start with
+     * other values or do more than keep the value written.
+     */
+    void    (*reset)(void);
 } clk_sim_api_t;
 
 /* Entry point function pointer type: symbol is "clk_sim_<target_lower>_get_api". */

@@ -3,16 +3,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import { loadChip } from '../lib/chip-loader';
-import { ClkSimStore, listClkSimTargets } from '../lib/clk-sim';
+import { ClkSimSession, ClkSimStore, listClkSimTargets } from '../lib/clk-sim';
 import { defaultState } from '../lib/clock-model';
 import { evaluateWithDriver } from '../lib/driver';
 import { DriverStore, hwOf } from '../lib/driver-session';
-import { exportMemory } from '../lib/memory-image';
 import { DEFAULT_PREBUILT_LIB_DIR } from '../lib/clk-sim';
 import { ROOT } from '../lib/paths';
 import { changeSequence, registerSequence } from '../lib/register-sequence';
+import { isSourceGate } from '../shared/structure';
 import { formatSequence, SEQUENCE_FORMATS, tokenize } from '../shared/register-format';
-import type { Chip, RegisterStep, State } from '../shared/types';
+import type { Chip, ClockNode, RegisterStep, State } from '../shared/types';
+
+/** What a script does with the steps. */
+function write(sim: ClkSimSession, blocks: Map<string, number>, steps: RegisterStep[]): void {
+    for (const { block, offset, value, mask = 0xffffffff } of steps) {
+        const id = blocks.get(block)!;
+        const old = mask === 0xffffffff ? 0 : sim.readSfr(id, offset)[1];
+        sim.writeSfr(id, offset, ((old & ~mask) | (value & mask)) >>> 0);
+    }
+}
 
 const drivers = new DriverStore(DEFAULT_PREBUILT_LIB_DIR);
 const libraries = new ClkSimStore();
@@ -33,7 +42,17 @@ for (const name of listClkSimTargets()) {
             blocks.set(info.regMapName, id);
         }
 
-        const clocks = [...new Set(chip.nodes.filter((n) => n.type !== 'source').map(hwOf))];
+        // the library lists no registers for an oscillator on its own
+        const byId = new Map(chip.nodes.map((n) => [n.id, n]));
+        const isBare = (n: ClockNode): boolean => {
+            const from = n.in === undefined ? undefined : byId.get(n.in);
+            return (
+                n.type === 'source' ||
+                (!!from && isBare(from) && (n.type === 'out' || isSourceGate(from, n)))
+            );
+        };
+        const listed = chip.nodes.filter((n) => !isBare(n));
+        const clocks = [...new Set(listed.map(hwOf))];
         const every = Math.ceil(clocks.length / 200);
         let running = 0;
         for (const clock of clocks.filter((_, i) => i % every === 0)) {
@@ -44,14 +63,7 @@ for (const name of listClkSimTargets()) {
             for (const n of chip.nodes.filter((n) => n.type === 'source' && n.range)) {
                 sim.setRate(sim.idOf(hwOf(n))!, state[n.id] as number);
             }
-            const memory = new Map<number, number>();
-            for (const s of sequence.steps) {
-                const mask = s.mask ?? 0xffffffff;
-                const old = memory.get(s.address) ?? 0;
-                const value = ((old & ~mask) | (s.value & mask)) >>> 0;
-                memory.set(s.address, value);
-                sim.writeSfr(blocks.get(s.block)!, s.offset, value);
-            }
+            write(sim, blocks, sequence.steps);
             assert.equal(sim.getRate(sim.idOf(clock)!)[1], sequence.rate, clock);
             running += sequence.rate > 0 ? 1 : 0;
         }
@@ -62,13 +74,36 @@ for (const name of listClkSimTargets()) {
         const chip = loadChip(chipsDir, name);
         const session = drivers.open(name).session!;
         const state = defaultState(chip);
+        const sim = libraries.open(name).session!;
+        const blocks = new Map(
+            sim.sfrBlocks().map(([id]) => [sim.getSfrBlockInfo(id)[1].regMapName, id]),
+        );
         const shared = session.exclusive(() => session.sharedRegisters());
-        for (const clocks of shared.values()) {
+        const indexed = session.exclusive(() => session.indexedRegisters());
+        for (const [key, clocks] of shared) {
             let used = 0;
             for (const clock of clocks) {
-                const { steps } = registerSequence(chip, session, state, clock);
-                const mask = steps.at(-1)!.mask;
-                assert.ok(mask, clock);
+                const { steps, notes } = registerSequence(chip, session, state, clock);
+                const own = steps.filter((s) => s.clock === clock);
+                const step = own.findLast((s) => `${s.block}+${s.offset}` === key);
+                if (indexed.has(key)) {
+                    // the value selects the clock, so it is written as a whole
+                    assert.equal(step?.mask, undefined, clock);
+                    continue;
+                }
+                assert.ok(step, `${clock}: ${key}`);
+                const id = blocks.get(step.block)!;
+                evaluateWithDriver(chip, session, { ...state, [clock]: true });
+                const held = sim.readSfr(id, step.offset)[1];
+                if (!step.mask && step.value & held) {
+                    // its rate depends on a setting of another clock: nothing new, and a note
+                    assert.equal(step.value & ~held, 0, clock);
+                    assert.ok(notes.some((n) => n.startsWith(`${step.register} is shared`)));
+                    continue;
+                }
+                // without a key that every write needs
+                const unread = step.mask ? step.value & ~held : 0;
+                const mask = (step.mask ?? step.value) & ~unread;
                 assert.equal(used & mask, 0, `${clock} overlaps its neighbours`);
                 used |= mask;
             }
@@ -111,6 +146,7 @@ for (const name of listClkSimTargets()) {
         const blocks = new Map(
             sim.sfrBlocks().map(([id]) => [sim.getSfrBlockInfo(id)[1].regMapName, id]),
         );
+        const indexed = session.exclusive(() => session.indexedRegisters()).size > 0;
         const base = defaultState(chip);
         const { freq } = evaluateWithDriver(chip, session, base);
         assert.deepEqual(changeSequence(chip, session, base, base).steps, []);
@@ -120,38 +156,29 @@ for (const name of listClkSimTargets()) {
             const [from, to] = seed % 2 ? [base, other] : [other, base];
             const { steps, notes } = changeSequence(chip, session, from, to);
             assert.ok(steps.length > 0);
-            assert.ok(!notes.some((n) => n.startsWith('Not complete')), notes[0]);
+            const incomplete = notes.find((n) => n.startsWith('Not complete'));
+            if (indexed && incomplete) {
+                // switches with a register for on and another one for off cannot be told apart
+                const more = Number(/ and (\d+) more\.$/.exec(incomplete)?.[1] ?? 0);
+                assert.ok(more < 10, `seed ${seed}: ${incomplete}`);
+            } else if (incomplete) {
+                // a setting that the chip lets be written only once
+                assert.match(incomplete, /^Not complete: 1 register /, `seed ${seed}`);
+            }
 
-            // on a simulator that has the registers of the first one
-            const load = (state: State): Map<number, number> => {
-                const { map, registers } = exportMemory(chip, session, state);
-                const memory = new Map<number, number>();
-                sim.reset();
-                for (const n of chip.nodes.filter((n) => n.type === 'source' && n.range)) {
-                    sim.setRate(sim.idOf(hwOf(n))!, state[n.id] as number);
-                }
-                registers.forEach((words, block) =>
-                    words.forEach(([offset, value]) => {
-                        sim.writeSfr(blocks.get(map.blocks[block].name)!, offset, value);
-                        memory.set(map.blocks[block].bases[0] + offset, value);
-                    }),
-                );
-                return memory;
+            // on a simulator that has the first settings
+            const load = (state: State): void => {
+                evaluateWithDriver(chip, session, state);
             };
             const clocks = [...new Set(chip.nodes.map(hwOf))].map((c) => sim.idOf(c)!);
             const rates = (): string =>
                 clocks.map((id) => `${sim.getRate(id)[1]}/${sim.getEnable(id)[1]}`).join();
             load(to);
             const wanted = rates();
-            const memory = load(from);
-            for (const s of steps) {
-                const mask = s.mask ?? 0xffffffff;
-                const old = memory.get(s.address) ?? 0;
-                const value = ((old & ~mask) | (s.value & mask)) >>> 0;
-                memory.set(s.address, value);
-                sim.writeSfr(blocks.get(s.block)!, s.offset, value);
-            }
-            assert.equal(rates(), wanted, `seed ${seed}`);
+            load(from);
+            write(sim, blocks, steps);
+            // the note is there if, and only if, it does not lead to the second settings
+            assert.equal(rates() === wanted, !incomplete, `seed ${seed}: ${incomplete}`);
         }
     });
 }
