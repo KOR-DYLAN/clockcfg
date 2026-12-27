@@ -42,7 +42,7 @@ STM32CubeMX의 **Clock Configuration** 화면과 같은 방식으로, 칩의 클
 |---|---|
 | Node.js | 22 이상 (npm 포함) |
 | C 컴파일러 | C99 (GCC, Clang, MSVC 2019+) |
-| Python 3, make | 애드온 빌드(node-gyp)에 필요. Windows는 Visual Studio C++ 빌드 도구 |
+| Python 3, make | 애드온 빌드(node-gyp)에 필요. Windows에서는 Visual Studio로 빌드할 때만 Python이 필요 |
 
 clk_sim 라이브러리는 빌드하지 않습니다. 시뮬레이터의 빌드 결과를 `prebuilt/`에 복사해 둡니다. 라이브러리는 플랫폼별로 `prebuilt/lib/<platform>-<arch>/`에 둡니다. 저장소에 없는 라이브러리는 직접 넣어야 합니다. 넣는 방법은 [driver-api.md](document/driver-api.md)를 참고하세요.
 
@@ -64,9 +64,30 @@ npm run chipgen    # 선택: clk_sim 라이브러리에서 칩 정의 다시 생
 - Linux: `sudo apt install build-essential python3` (Debian/Ubuntu)
 - WSL: WSLg가 있으면 그대로 창이 뜹니다.
 - macOS: `xcode-select --install`
-- Windows: Visual Studio의 "C++를 사용한 데스크톱 개발" 워크로드. ARM64용은 개별 구성 요소의 MSVC ARM64 빌드 도구도 필요합니다. Visual Studio가 여러 개면 해당 CPU용 컴파일러가 있는 것을 자동으로 고릅니다(`npm_config_msvs_version`으로 직접 지정 가능). 명령은 같습니다. 실행만 할 때는 아래의 Windows용 `.zip`이면 됩니다.
+- Windows: 아래 셋 중 하나. 명령은 같습니다. 실행만 할 때는 아래의 Windows용 `.zip`이면 됩니다.
 
-> **검증 상태**: Linux에서 빌드와 테스트를 확인했습니다. 설치 파일은 Ubuntu 22.04, 24.04에서 설치와 실행을 확인했습니다. Linux에서 만든 `linux-arm64`와 `win32-x64`는 QEMU와 Wine에서 계산 결과가 `linux-x64`와 같은지 확인했고 화면은 보지 않았습니다. Linux에서 만든 `win32-arm64`는 실행해 보지 않았습니다. Windows 11 ARM64에서는 Visual Studio 2026으로 x64와 arm64를 빌드하고 패키지를 만들어 실행하는 것을 확인했습니다. macOS는 확인하지 않았습니다.
+### Windows의 컴파일러
+
+Visual Studio가 없어도 됩니다. 설치된 것을 표의 순서대로 찾아 씁니다.
+
+| 이름 | 필요한 것 |
+|---|---|
+| `msvc` | Visual Studio나 Build Tools의 "C++를 사용한 데스크톱 개발" 워크로드와 Python 3. ARM64용은 개별 구성 요소의 MSVC ARM64 빌드 도구도 필요 |
+| `clang-sdk` | LLVM과 Windows SDK: `winget install LLVM.LLVM Microsoft.WindowsSDK.10.0.26100` |
+| `mingw` | MSYS2의 GCC나 clang(x64: `pacman -S mingw-w64-ucrt-x86_64-gcc`, ARM64: `pacman -S mingw-w64-clang-aarch64-clang`) 또는 llvm-mingw(`winget install MartinStorsjo.LLVM-MinGW.UCRT`) |
+
+직접 고르려면 이름을 붙입니다.
+
+```
+npm run build:addon clang-sdk          # 이 PC의 CPU용
+npm run build:addon x64 arm64 mingw    # 둘 다
+```
+
+- 애드온만 다시 만들 때의 명령입니다. TypeScript까지 하려면 이어서 `npm run build:ts`를 실행합니다.
+- MSYS2가 `C:\msys64`에 없으면 환경 변수 `MSYS2_ROOT`로 알려 줍니다.
+- Visual Studio가 여러 개면 해당 CPU용 컴파일러가 있는 것을 고릅니다(`npm_config_msvs_version`으로 직접 지정 가능).
+
+> **검증 상태**: Linux에서 빌드와 테스트를 확인했습니다. 설치 파일은 Ubuntu 22.04, 24.04에서 설치와 실행을 확인했습니다. Linux에서 만든 `linux-arm64`와 `win32-x64`는 QEMU와 Wine에서 계산 결과가 `linux-x64`와 같은지 확인했고 화면은 보지 않았습니다. Linux에서 만든 `win32-arm64`는 실행해 보지 않았습니다. Windows 11 ARM64에서는 Visual Studio 2026으로 x64와 arm64를 빌드하고 패키지를 만들어 실행하는 것을 확인했습니다. `clang-sdk`와 `mingw`(MSYS2)로 만든 x64와 arm64 애드온은 `npm test`로 확인했습니다. macOS는 확인하지 않았습니다.
 
 ## 설치 파일
 

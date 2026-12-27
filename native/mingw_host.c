@@ -1,5 +1,6 @@
 /*
- * Only for the build with MinGW (scripts/build-addon-win.sh); node-gyp does this its own way.
+ * Only for the builds without Visual Studio: MinGW, and clang with the Windows SDK. See
+ * scripts/build-addon.mjs and build-addon-win.sh; node-gyp does this its own way.
  *
  * The functions of Node-API are in the program that loads the addon: clockcfg.exe, electron.exe or
  * node.exe. An import table would have to name one of them, so the pointers that calls of imported

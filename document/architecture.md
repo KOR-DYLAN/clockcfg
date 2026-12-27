@@ -58,6 +58,7 @@
 - `npm run build:addon:win [x64|arm64]`: Windows용 애드온을 Linux에서 MinGW로 만듭니다(`scripts/build-addon-win.sh`). `npm run build:addon win32-x64`도 이것을 부릅니다. Node-API 함수는 애드온을 불러온 프로그램(`clockcfg.exe`)에서 찾습니다(`native/mingw_host.c`).
 - Windows용을 Linux에서 검사하려면 Wine 12 이상에서 Windows용 Node로 테스트를 실행합니다. GUI 테스트에는 `CLOCKCFG_APP`과 `CLOCKCFG_APP_ARGS="--no-sandbox --disable-gpu"`를 줍니다. Wine 10에서는 Electron이 창을 만들지 못하고 멈춥니다.
 - `npm run build:addon`: node-gyp로 `native/`를 빌드합니다(`scripts/build-addon.mjs`). `npm run build:addon x64 arm64`처럼 CPU를, `linux-arm64`처럼 OS까지, 또는 `all`을 고를 수 있습니다. Linux에서 다른 CPU용은 `PATH`의 교차 컴파일러로 만듭니다. node-gyp의 출력 폴더는 `native/build/`로 고정되어 있어서, 끝나면 `native/build-<platform>-<arch>/`로 옮깁니다. 앱은 자기 플랫폼의 폴더에서 애드온을 찾습니다. Node-API라서 Node와 Electron에서 같은 바이너리를 씁니다.
+- Windows에서 Visual Studio 없이 만들 때(`clang-sdk`, `mingw`)는 node-gyp로 Node 헤더만 받고 컴파일러를 직접 부릅니다. Node-API 함수는 MinGW 빌드처럼 `native/mingw_host.c`가 찾습니다. `clang-sdk`에는 Visual C++의 C 런타임이 없어서 필요한 만큼을 `native/winsdk/`가 대신합니다(시뮬레이터의 `clk_sim/winsdk/`에서 가져옴). 애드온이 새로운 C 함수를 쓰면 이 빌드에서만 선언이나 심볼이 없다는 오류가 날 수 있으며, 그때는 여기에 추가합니다.
 - 칩셋 드라이버(clk_sim 라이브러리)는 빌드하지 않고 `prebuilt/lib/<platform>-<arch>/`의 파일을 씁니다.
 - `npm run chipgen -- <target>...`: clk_sim 라이브러리에서 칩 정의를 생성합니다.
 

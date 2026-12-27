@@ -1,5 +1,9 @@
 # 변경 내역
 
+## 다음 버전
+
+- Windows에서 Visual Studio 없이 빌드할 수 있습니다. LLVM과 Windows SDK(`clang-sdk`) 또는 MinGW-w64(`mingw`)를 씁니다.
+
 ## 0.3.4 (2026-12-27)
 
 - **STM32MP25**: 칩 라이브러리를 초기화하면 외부 클럭(`audioclk`, `spdifrx_symb`)의 주파수도 처음 값으로 돌아옵니다. 전에는 마지막으로 설정한 값이 남았습니다.
