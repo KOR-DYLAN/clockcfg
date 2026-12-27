@@ -1,17 +1,27 @@
 #!/bin/sh
-# npm run build:addon:win
+# npm run build:addon:win [x64|arm64]
 #
-# The addon for 64-bit Windows, made on Linux with MinGW-w64 (gcc-mingw-w64-x86-64). On Windows
-# itself "npm run build:addon x64" does this with Visual Studio.
+# The addon for 64-bit Windows, made on Linux with MinGW-w64: gcc-mingw-w64-x86-64 for x64 (the
+# default), or llvm-mingw for both. On Windows itself "npm run build:addon" does this with Visual
+# Studio.
 set -eu
 cd "$(dirname "$0")/../native"
 
-CROSS="${CROSS:-x86_64-w64-mingw32-}"
+ARCH="${1:-x64}"
+case "$ARCH" in
+    x64) cpu=x86_64 from="sudo apt install gcc-mingw-w64-x86-64" ;;
+    arm64) cpu=aarch64 from="put the bin directory of llvm-mingw in the PATH" ;;
+    *)
+        echo "usage: npm run build:addon:win [x64|arm64]" >&2
+        exit 1
+        ;;
+esac
+CROSS="${CROSS:-$cpu-w64-mingw32-}"
 NODE_INCLUDE="${NODE_INCLUDE:-/usr/include/node}"
-OUT=build-win32-x64/Release
+OUT=build-win32-$ARCH/Release
 
 if ! command -v "${CROSS}gcc" >/dev/null; then
-    echo "${CROSS}gcc is missing: sudo apt install gcc-mingw-w64-x86-64" >&2
+    echo "${CROSS}gcc is missing: $from" >&2
     exit 1
 fi
 if [ ! -f "$NODE_INCLUDE/node_api.h" ]; then
