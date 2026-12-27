@@ -9,7 +9,7 @@ clock_simulator                         clockcfg
 
 두 Repository를 나란히 받아 두고([환경 구성](setup.md#chip-library를-직접-build할-때)), 아래의 `mychip`을 추가할 Chip 이름(소문자)으로 바꿔 실행한다.
 
-> Library 없이 그림과 계산만 필요하면 YAML을 직접 쓸 수도 있다: [clock-model.md](../clock-model.md#칩-추가-방법)
+> Library 없이 그림과 계산만 필요하면 YAML을 직접 쓸 수도 있다: [clock-model.md](../clock-model.md#chip-추가-방법)
 
 ## 1, 2. Driver 작성과 Test
 

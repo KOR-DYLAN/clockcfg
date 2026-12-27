@@ -1,19 +1,19 @@
-# 클럭 모델 (core)
+# Clock Model (core)
 
-칩의 클럭 트리는 코드가 아니라 **YAML 데이터**(`chips/<name>/`)로 정의한다. 로더(`src/lib/chip-loader.ts`)가 여러 파일을 합치고, 코어(`src/lib/clock-model.ts`)는 합쳐진 그래프를 해석하는 범용 평가기다. 칩을 추가할 때 코드를 고치지 않는 것이 목표다.
+Chip의 Clock Tree는 코드가 아니라 **YAML Data**(`chips/<name>/`)로 정의한다. Loader(`src/lib/chip-loader.ts`)가 여러 파일을 합치고, Core(`src/lib/clock-model.ts`)는 합쳐진 Graph를 해석하는 범용 Evaluator다. Chip을 추가할 때 코드를 고치지 않는 것이 목표다.
 
-## 칩 정의 파일
+## Chip 정의 파일
 
-칩(chipset) 하나가 `chips/` 아래 디렉터리 하나이고, **서브시스템(시트)마다 YAML 파일 하나**로 나눈다. 큰 AP를 한 파일에 쓰지 않아도 되고, 서브시스템 단위로 편집·리뷰할 수 있다.
+Chip(chipset) 하나가 `chips/` 아래 Directory 하나이고, **Subsystem(Sheet)마다 YAML 파일 하나**로 나눈다. 큰 AP를 한 파일에 쓰지 않아도 되고, Subsystem 단위로 편집·Review할 수 있다.
 
 ```
 chips/my-chip/
-├── chip.yaml     칩 전체 정보와 시트 목록
-├── pll.yaml      "Source & PLL" 시트
-└── bus.yaml      "System & Bus" 시트
+├── chip.yaml     Chip 전체 정보와 Sheet 목록
+├── pll.yaml      "Source & PLL" Sheet
+└── bus.yaml      "System & Bus" Sheet
 ```
 
-디렉터리 이름이 칩 이름(영문자·숫자·`_`·`-`)이고 `chip.yaml`이 있어야 칩으로 인식된다. 로더(`src/lib/chip-loader.ts`)가 파일들을 합쳐서 아래 하나의 문서로 만들기 때문에, 평가 코어와 API, 프런트는 칩이 나뉘어 있다는 것을 모른다.
+Directory 이름이 Chip 이름(영문자·숫자·`_`·`-`)이고 `chip.yaml`이 있어야 Chip으로 인식된다. Loader(`src/lib/chip-loader.ts`)가 파일들을 합쳐서 아래 하나의 문서로 만들기 때문에, Core와 API, Frontend는 Chip이 나뉘어 있다는 것을 모른다.
 
 ### chip.yaml
 
@@ -23,8 +23,8 @@ title: 화면 제목
 flash: # flash wait state 규칙
     node: HCLK
     step: 30000000
-summary: [SYSCLK, HCLK] # 우측 요약 패널에 보일 노드
-sheets: # 시트 = 파일 하나
+summary: [SYSCLK, HCLK] # 우측 Summary Panel에 보일 Node
+sheets: # Sheet = 파일 하나
     - id: pll
       title: Source & PLL
       file: pll.yaml
@@ -33,23 +33,23 @@ sheets: # 시트 = 파일 하나
       file: bus.yaml
 ```
 
-`flash`와 `summary`는 칩 전체에 걸치므로 어느 시트의 노드든 가리킬 수 있다. `chip.yaml`에는 이 키만 쓸 수 있다.
+`flash`와 `summary`는 Chip 전체에 걸치므로 어느 Sheet의 Node든 가리킬 수 있다. `chip.yaml`에는 이 키만 쓸 수 있다.
 
-### 시트 파일 (예: pll.yaml)
+### Sheet 파일 (예: pll.yaml)
 
 ```yaml
-nodes: [] # 이 서브시스템의 클럭 트리 (필수)
-registers: [] # 선택: 레지스터와 비트필드 (아래 참고)
-plls: [] # 선택: PLL 그룹 (다이어그램의 이름 붙은 상자)
-groups: [] # 선택: 노드 그룹 (다이어그램의 이름 붙은 상자, 아래 참고)
+nodes: [] # 이 Subsystem의 Clock Tree (필수)
+registers: [] # 선택: Register와 Bit Field (아래 참고)
+plls: [] # 선택: PLL Group (Diagram의 이름 붙은 상자)
+groups: [] # 선택: Node Group (Diagram의 이름 붙은 상자, 아래 참고)
 ```
 
-- 노드에는 `sheet`를 쓰지 않는다. 파일이 속한 시트가 자동으로 붙는다(쓰면 오류).
-- **다른 파일의 노드를 id로 자유롭게 참조**할 수 있다(`in`, `inputs`, `factor_from`, 레지스터 필드의 `node`). 예를 들어 `bus.yaml`의 `SYSCLK`은 `pll.yaml`의 `PLLP`를 입력으로 쓴다. 화면에서는 다른 시트의 입력이 참조 알약으로 그려진다.
-- 노드 id와 레지스터 id는 칩 전체에서 유일해야 한다.
-- 레지스터는 어느 시트 파일에 둬도 되고, 보통 레지스터가 속한 서브시스템의 파일에 둔다.
+- Node에는 `sheet`를 쓰지 않는다. 파일이 속한 Sheet가 자동으로 붙는다(쓰면 오류).
+- **다른 파일의 Node를 id로 자유롭게 참조**할 수 있다(`in`, `inputs`, `factor_from`, Register Field의 `node`). 예를 들어 `bus.yaml`의 `SYSCLK`은 `pll.yaml`의 `PLLP`를 입력으로 쓴다. 화면에서는 다른 Sheet의 입력이 참조 Label로 그려진다.
+- Node id와 Register id는 Chip 전체에서 유일해야 한다.
+- Register는 어느 Sheet 파일에 둬도 되고, 보통 Register가 속한 Subsystem의 파일에 둔다.
 
-### 기본 배치 (layout.xml)
+### 기본 Layout (layout.xml)
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -61,57 +61,57 @@ groups: [] # 선택: 노드 그룹 (다이어그램의 이름 붙은 상자, 아
 </layout>
 ```
 
-모든 노드의 좌표가 있어야 한다. 좌표는 시트마다 독립된 캔버스 기준이다. `<sheet>`는 읽기 좋게 묶는 용도이고 노드 id는 칩 전체에서 유일하다. `port`는 선택이다. 화면의 **Save layout**이 같은 형식으로 저장하므로, 저장한 파일을 복사해 기본 배치로 쓸 수 있다.
+모든 Node의 좌표가 있어야 한다. 좌표는 Sheet마다 독립된 Canvas 기준이다. `<sheet>`는 읽기 좋게 묶는 용도이고 Node id는 Chip 전체에서 유일하다. `port`는 선택이다. 화면의 **Save layout**이 같은 형식으로 저장하므로, 저장한 파일을 복사해 기본 Layout으로 쓸 수 있다.
 
-### 로드 시 검증
+### Load 시 검증
 
-잘못된 정의는 실행 중에 이상하게 동작하지 않고, 로드할 때 **파일 이름이 붙은 메시지**로 거절된다.
+잘못된 정의는 실행 중에 이상하게 동작하지 않고, Load할 때 **파일 이름이 붙은 메시지**로 거절된다.
 
 - YAML 문법 오류와 중복된 키(줄·열 위치 포함), 따옴표 없는 `address`·`match`, 알 수 없는 키(오타 방지), 없는 파일, 안전하지 않은 파일 이름
-- 중복된 노드·레지스터·시트 id (어느 파일과 겹치는지 표시)
-- 존재하지 않는 노드 참조, 알 수 없는 노드 `type`, mux의 `default`가 `inputs`에 없는 경우
-- 레지스터 비트 범위와 패턴 폭 불일치, 패턴에 `0`, `1`, `x` 이외의 문자
-- `layout.xml`의 XML 문법 오류, 좌표가 없는 노드, 칩에 없는 노드의 좌표
+- 중복된 Node·Register·Sheet id (어느 파일과 겹치는지 표시)
+- 존재하지 않는 Node 참조, 알 수 없는 Node `type`, mux의 `default`가 `inputs`에 없는 경우
+- Register Bit 범위와 Pattern 폭 불일치, Pattern에 `0`, `1`, `x` 이외의 문자
+- `layout.xml`의 XML 문법 오류, 좌표가 없는 Node, Chip에 없는 Node의 좌표
 
-### 노드 공통 필드
+### Node 공통 Field
 
-| 필드 | 설명 |
+| Field | 설명 |
 |---|---|
-| `id` | 노드 식별자 (그래프 연결과 상태의 키) |
+| `id` | Node 식별자 (Graph 연결과 상태의 키) |
 | `label` | 화면에 표시할 이름 |
-| `type` | 아래 노드 종류 중 하나 |
-| `limit` | 이 노드 **출력 주파수**의 `min` / `max` (Hz). 벗어나면 오류이고, 화면의 노드 카드와 상세 패널에 표시됨. `source`에 `range`만 있으면 그 범위를 클럭 한도로 표시 |
+| `type` | 아래 Node 종류 중 하나 |
+| `limit` | 이 Node **출력 주파수**의 `min` / `max` (Hz). 벗어나면 오류이고, 화면의 Node Card와 Detail Panel에 표시됨. `source`에 `range`만 있으면 그 범위를 Clock 한도로 표시 |
 | `range` | 사용자가 입력하는 **값**의 `[min, max]` |
 | `values` | 사용자가 고를 수 있는 값의 목록 (이 목록에 없으면 오류) |
-| `default` | 기본 값 (mux는 입력 id 문자열, 나머지는 숫자) |
-| `hw` | 선택: 칩셋 드라이버에서 이 노드의 설정을 가진 노드 이름 (기본: `id`). 드라이버의 한 노드를 칩 정의에서 여러 노드(selector, divider, gate)로 나눌 때 씀([driver-api.md](driver-api.md)). 같은 `hw`를 가진 노드와 id가 `hw`인 노드는 화면에서 한 세트로 묶이고 Tree 창에서 한 줄이 됨 |
+| `default` | 기본 값 (mux는 입력 id String, 나머지는 숫자) |
+| `hw` | 선택: Chipset Driver에서 이 Node의 설정을 가진 Node 이름 (기본: `id`). Driver의 한 Node를 Chip 정의에서 여러 Node(selector, divider, gate)로 나눌 때 씀([driver-api.md](driver-api.md)). 같은 `hw`를 가진 Node와 id가 `hw`인 Node는 화면에서 한 세트로 묶이고 Tree 창에서 한 줄이 됨 |
 
-### 노드 종류
+### Node 종류
 
-| type | 출력 주파수 | 추가 필드 |
+| type | 출력 주파수 | 추가 Field |
 |---|---|---|
 | `source` | `freq` (고정값 또는 사용자 입력) | `freq` |
-| `mux` | 선택된 입력의 주파수 | `inputs`: 입력 노드 id 목록, `default`: 선택 |
+| `mux` | 선택된 입력의 주파수 | `inputs`: 입력 Node id 목록, `default`: 선택 |
 | `divider` | 입력 ÷ 값 | `in`, `default`, `range` 또는 `values` |
 | `multiplier` | 입력 × 값 | `in`, `default`, `range` 또는 `values` |
 | `pll` | 입력이 0보다 크면 값(출력 주파수, Hz), 아니면 0. 값 0은 꺼짐 | `in`, `default`, 선택: `range` |
 | `gate` | 켜지면 입력과 동일, 꺼지면 0 (아래 참고) | `in`, `default` |
 | `out` | 입력과 동일 | `in` |
-| `mulcond` | 참조한 분주 값이 1이 아니면 입력 × `factor`, 1이면 입력 그대로 | `in`, `factor_from`(참조 노드 id), `factor`(기본 2) |
+| `mulcond` | 참조한 Divider 값이 1이 아니면 입력 × `factor`, 1이면 입력 그대로 | `in`, `factor_from`(참조 Node id), `factor`(기본 2) |
 
-`mulcond`는 일부 MCU의 타이머 클럭 규칙(APB 분주가 1이 아니면 타이머 클럭이 ×2)을 표현하기 위한 노드다.
+`mulcond`는 일부 MCU의 Timer Clock 규칙(APB Divider가 1이 아니면 Timer Clock이 ×2)을 표현하기 위한 Node다.
 
-## 시트
+## Sheet
 
-시트는 칩 정의를 나누는 단위이자 화면의 탭이다. 시트가 하나뿐이면 탭 막대는 보이지 않는다.
+Sheet는 Chip 정의를 나누는 단위이자 화면의 Tab이다. Sheet가 하나뿐이면 Tab 막대는 보이지 않는다.
 
-- 시트는 **표시 단위일 뿐**이다. 계산은 항상 전체 노드를 대상으로 하므로, 서로 다른 시트의 노드끼리 자유롭게 연결할 수 있다.
-- 로더가 각 노드에 `sheet`(파일이 속한 시트 id)를 붙여서 프런트에 넘긴다.
-- 다른 시트의 노드에서 오는 입력은 프런트가 참조로 그린다([frontend.md](frontend.md)).
+- Sheet는 **표시 단위일 뿐**이다. 계산은 항상 전체 Node를 대상으로 하므로, 서로 다른 Sheet의 Node끼리 자유롭게 연결할 수 있다.
+- Loader가 각 Node에 `sheet`(파일이 속한 Sheet id)를 붙여서 Frontend에 넘긴다.
+- 다른 Sheet의 Node에서 오는 입력은 Frontend가 참조로 그린다([frontend.md](frontend.md)).
 
-## 레지스터
+## Register
 
-`registers`는 노드 값을 하드웨어 레지스터의 비트에 대응시킨다. 변환은 **양방향**이고 코어가 담당한다.
+`registers`는 Node 값을 Hardware Register의 Bit에 대응시킨다. 변환은 **양방향**이고 Core가 담당한다.
 
 ```yaml
 registers:
@@ -133,92 +133,92 @@ registers:
             node: PLLM
 ```
 
-- `bits`는 `[상위, 하위]`이다. `address`는 문자열, `reset`은 숫자나 `'0x...'` 문자열이다.
-- **따옴표 주의**: `match`와 `address`는 반드시 따옴표로 감싼다. 따옴표가 없으면 YAML이 `0111`은 111, `0x40023808`은 정수로 읽으며, 로더는 이를 오류로 거절한다.
-- **direct** 필드(`map` 없음): 비트 값이 곧 노드 값이다(예: PLLM, PLLN).
-- **map** 필드: `match`는 MSB부터 쓴 비트 패턴이고 `x`는 don't care이다. 레퍼런스 매뉴얼의 표를 그대로 옮길 수 있다. 비트 → 값은 위에서부터 처음 일치하는 항목, 값 → 비트는 `x`를 0으로 해서 만든다. 패턴 길이는 비트 폭과 같아야 한다.
-- 목록에 없는 비트는 **reset 값을 유지**한다. 값이 매핑에 없는 노드(예: `PLLP=3`)의 필드는 `ok: false`가 되고 해당 비트도 reset 값으로 남는다.
+- `bits`는 `[high, low]`이다. `address`는 String, `reset`은 숫자나 `'0x...'` String이다.
+- **따옴표 주의**: `match`와 `address`는 반드시 따옴표로 감싼다. 따옴표가 없으면 YAML이 `0111`은 111, `0x40023808`은 정수로 읽으며, Loader는 이를 오류로 거절한다.
+- **direct** Field(`map` 없음): Bit 값이 곧 Node 값이다(예: PLLM, PLLN).
+- **map** Field: `match`는 MSB부터 쓴 Bit Pattern이고 `x`는 don't care이다. Reference Manual의 표를 그대로 옮길 수 있다. Bit → 값은 위에서부터 처음 일치하는 항목, 값 → Bit는 `x`를 0으로 해서 만든다. Pattern 길이는 Bit 폭과 같아야 한다.
+- 목록에 없는 Bit는 **reset 값을 유지**한다. 값이 Mapping에 없는 Node(예: `PLLP=3`)의 Field는 `ok: false`가 되고 해당 Bit도 reset 값으로 남는다.
 
-`evaluate` 결과의 `registers`에는 레지스터마다 `value`(노드 값에서 계산한 32비트 값)와 필드별 `raw`, `ok`, `kind`, 그리고 map이면 `options`(`raw`, `pattern`, `label`)와 현재 선택 `sel`이 들어 있다. UI가 비트 배치를 몰라도 되도록 선택지까지 내려주는 것이다.
+`evaluate` 결과의 `registers`에는 Register마다 `value`(Node 값에서 계산한 32-bit 값)와 Field별 `raw`, `ok`, `kind`, 그리고 map이면 `options`(`raw`, `pattern`, `label`)와 현재 선택 `sel`이 들어 있다. UI가 Bit 배치를 몰라도 되도록 선택지까지 내려주는 것이다.
 
-`decodeRegister(chip, id, value)`는 반대 방향이다. 레지스터 값을 필드별로 풀어 `{ changes: {노드: 값}, errors: [...] }`를 돌려준다. 예약된 인코딩(예: `SW=11`)은 오류로 보고하고 그 노드는 바꾸지 않는다. direct 필드는 범위를 여기서 검사하지 않고, 평가 단계의 `range`/`limit` 검사에 맡긴다(노드 입력창에 범위 밖 값을 넣는 것과 같은 경로).
+`decodeRegister(chip, id, value)`는 반대 방향이다. Register 값을 Field별로 풀어 `{ changes: {node: value}, errors: [...] }`를 돌려준다. 예약된 Encoding(예: `SW=11`)은 오류로 보고하고 그 Node는 바꾸지 않는다. direct Field는 범위를 여기서 검사하지 않고, Evaluate 단계의 `range`/`limit` 검사에 맡긴다(Node 입력창에 범위 밖 값을 넣는 것과 같은 경로).
 
-## 평가 알고리즘
+## Evaluate Algorithm
 
 `evaluate(chip, state)`는 다음 순서로 동작한다.
 
-1. 노드 id → 노드 포인터 표를 만든다.
-2. 모든 노드를 순회하며 `eval_node`를 호출한다. 이 함수는 **재귀 + 메모이제이션**으로, 입력 노드를 먼저 계산하고 결과를 `freq` 표에 저장한다. 방문 중인 노드를 다시 만나면 순환으로 보고 예외(`cycle at node`)를 던진다.
-3. 노드 하나를 계산할 때마다 `limit`을 검사해 `max`/`min`을 벗어나면 오류를 추가한다 (부동소수점 오차 허용 1e-6 Hz).
+1. Node id → Node Pointer 표를 만든다.
+2. 모든 Node를 순회하며 `eval_node`를 호출한다. 이 함수는 **Recursion + Memoization**으로, 입력 Node를 먼저 계산하고 결과를 `freq` 표에 저장한다. 방문 중인 Node를 다시 만나면 순환으로 보고 Exception(`cycle at node`)을 던진다.
+3. Node 하나를 계산할 때마다 `limit`을 검사해 `max`/`min`을 벗어나면 오류를 추가한다 (Floating Point 오차 허용 1e-6 Hz).
 4. 계산이 끝나면 사용자 상태의 숫자 값을 검사한다. `range` 밖이거나 `values`에 없는 값이면 오류를 추가한다.
 5. `flash`가 정의되어 있으면 `floor((f − 1) / step)`으로 wait state 수를 계산한다. (예: 168 MHz, step 30 MHz → 5)
-6. 노드별 선택지(`choices`)를 함께 돌려준다.
+6. Node별 선택지(`choices`)를 함께 돌려준다.
 
 ### 상태(state)
 
-`{ "<node id>": 값 }` 형태의 객체다.
+`{ "<node id>": value }` 형태의 객체다.
 
-- mux: 선택한 입력 id (문자열)
+- mux: 선택한 입력 id (String)
 - divider / multiplier: 숫자
 - source: 주파수(Hz)
 
-상태에 없는 노드는 칩 정의의 `default`(source는 `freq`)를 쓴다. `defaultState`가 기본 상태를 만들어 준다.
+상태에 없는 Node는 Chip 정의의 `default`(source는 `freq`)를 쓴다. `defaultState`가 기본 상태를 만들어 준다.
 
 ### 결과
 
 ```jsonc
 {
-  "freq":    { "SYSCLK": 168000000.0, ... },        // 노드별 주파수 (Hz)
+  "freq":    { "SYSCLK": 168000000.0, ... },        // Node별 주파수 (Hz)
   "errors":  [ { "id": "VCO", "msg": "..." } ],     // 제약 위반 목록
-  "choices": { "PLLP": [2,4,6,8], ... },             // 노드별 선택지
+  "choices": { "PLLP": [2,4,6,8], ... },             // Node별 선택지
   "flash_ws": 5,                                      // flash wait state (정의된 경우)
-  "fatal":   "..."                                    // 순환 등 평가 자체가 실패한 경우에만
+  "fatal":   "..."                                    // 순환 등 Evaluate 자체가 실패한 경우에만
 }
 ```
 
-`errors`는 사용자 입력 때문에 생기는 정상적인 결과이고, `fatal`은 칩 정의가 잘못된 경우에만 나온다.
+`errors`는 사용자 입력 때문에 생기는 정상적인 결과이고, `fatal`은 Chip 정의가 잘못된 경우에만 나온다.
 
-## 상태 정규화
+## 상태 Normalize
 
-`normalizeState(chip, state)`는 외부에서 온 상태(저장된 프로젝트 등)를 이 칩에 안전하게 쓸 수 있게 만든다. 기본 상태에서 시작해 유효한 값만 덮어쓰고, 모르는 노드나 타입이 틀린 값은 버리면서 `warnings`를 만든다. 값의 범위는 검사하지 않는다. 범위를 벗어난 값도 사용자 입력이므로 `evaluate`가 오류로 보여 주는 것이 맞기 때문이다.
+`normalizeState(chip, state)`는 외부에서 온 상태(저장된 Project 등)를 이 Chip에 안전하게 쓸 수 있게 만든다. 기본 상태에서 시작해 유효한 값만 덮어쓰고, 모르는 Node나 Type이 틀린 값은 버리면서 `warnings`를 만든다. 값의 범위는 검사하지 않는다. 범위를 벗어난 값도 사용자 입력이므로 `evaluate`가 오류로 보여 주는 것이 맞기 때문이다.
 
-## 칩 추가 방법
+## Chip 추가 방법
 
-YAML을 직접 쓰는 방법이다. clk_sim 라이브러리가 있는 칩은 직접 쓰지 않고 생성한다: [새 칩셋 추가](guide/new-chip.md)
+YAML을 직접 쓰는 방법이다. clk_sim Library가 있는 Chip은 직접 쓰지 않고 생성한다: [새 Chipset 추가](guide/new-chip.md)
 
-1. `chips/<name>/` 디렉터리를 만든다. 디렉터리 이름이 칩 이름이고 영문자·숫자·`_`·`-`만 쓸 수 있다.
-2. `chip.yaml`에 칩 이름, `flash`, `summary`, 그리고 시트 목록(`id`, `title`, `file`)을 적는다. 시트가 하나여도 목록은 필수다.
-3. 서브시스템마다 시트 파일을 만들고 `nodes`(필요하면 `registers`)를 채우고 `layout.xml`에 좌표를 넣는다. 소스에서 출력 방향으로 `in` / `inputs`를 연결하고, 다른 시트의 노드는 id로 그대로 참조한다. 노드 카드 크기는 160×74이다.
-4. 파일을 고치면 다음 요청부터 반영된다(새 칩 디렉터리는 앱을 다시 열면 목록에 나타난다). 정의에 문제가 있으면 어느 파일의 무엇이 틀렸는지 화면 상태 줄에 나온다.
+1. `chips/<name>/` Directory를 만든다. Directory 이름이 Chip 이름이고 영문자·숫자·`_`·`-`만 쓸 수 있다.
+2. `chip.yaml`에 Chip 이름, `flash`, `summary`, 그리고 Sheet 목록(`id`, `title`, `file`)을 적는다. Sheet가 하나여도 목록은 필수다.
+3. Subsystem마다 Sheet 파일을 만들고 `nodes`(필요하면 `registers`)를 채우고 `layout.xml`에 좌표를 넣는다. Source에서 출력 방향으로 `in` / `inputs`를 연결하고, 다른 Sheet의 Node는 id로 그대로 참조한다. Node Card 크기는 160×74이다.
+4. 파일을 고치면 다음 Request부터 반영된다(새 Chip Directory는 앱을 다시 열면 목록에 나타난다). 정의에 문제가 있으면 어느 파일의 무엇이 틀렸는지 화면의 Status Bar에 나온다.
 
-코드 수정은 필요 없다. 노드 종류로 표현할 수 없는 규칙(예: 레지스터 비트에 따라 구조가 바뀌는 경우)이 필요하면 `src/lib/clock-model.ts`의 `evalNode`에 종류를 추가해야 한다.
+코드 수정은 필요 없다. Node 종류로 표현할 수 없는 규칙(예: Register Bit에 따라 구조가 바뀌는 경우)이 필요하면 `src/lib/clock-model.ts`의 `evalNode`에 종류를 추가해야 한다.
 
-## 테스트
+## Test
 
-`src/test/core.test.ts`가 기본 설정(HSE 8 MHz → 168 MHz), VCO 범위 위반, APB1 한도 위반, 타이머 ×2 규칙, HSI 직결, 허용되지 않는 값(`PLLP=3`, `PLLM=0`)을 검증한다. 레지스터는 기본 설정의 레지스터 값(`PLLCFGR=0x27405408`, `CFGR=0x9402`), 디코드, 예약 인코딩, don't-care 패턴, 노드 → 레지스터 → 노드 왕복, 알 수 없는 레지스터를 검증한다.
+`src/test/core.test.ts`가 기본 설정(HSE 8 MHz → 168 MHz), VCO 범위 위반, APB1 한도 위반, Timer ×2 규칙, HSI 직결, 허용되지 않는 값(`PLLP=3`, `PLLM=0`)을 검증한다. Register는 기본 설정의 Register 값(`PLLCFGR=0x27405408`, `CFGR=0x9402`), Decode, 예약 Encoding, don't-care Pattern, Node → Register → Node 왕복, 알 수 없는 Register를 검증한다.
 
 ```
 npm test
 ```
 
-로더는 `src/test/loader.test.ts`가 검증한다. 실제 F407이 두 시트로 합쳐지는지, 저장소의 칩 목록, 시트 사이의 참조가 되는지, 위 검증 항목마다 일부러 깨뜨린 칩에서 파일 이름이 들어간 메시지가 나오는지, 캐시가 파일 변경 때 다시 읽는지를 본다.
+Loader는 `src/test/loader.test.ts`가 검증한다. 실제 F407이 두 Sheet로 합쳐지는지, Repository의 Chip 목록, Sheet 사이의 참조가 되는지, 위 검증 항목마다 일부러 깨뜨린 Chip에서 파일 이름이 들어간 메시지가 나오는지, Cache가 파일 변경 때 다시 읽는지를 본다.
 
 ## 알려진 한계
 
-- F407의 한도 값은 데이터시트와 대조하지 않았다.
+- F407의 한도 값은 Datasheet와 대조하지 않았다.
 - flash wait state는 3.3 V 조건의 단순 규칙 하나만 지원한다 (전압 구간별 표가 아님).
-- 칩 이름이 곧 디렉터리 이름이라 같은 칩의 변형(패키지·스피드 그레이드)을 한 디렉터리 안에서 나누는 방법은 아직 없다.
-- 전압 스케일과 오버드라이브 같은 종속 규칙은 아직 없다.
-- 레지스터는 PLL과 버스 분주 설정(RCC_PLLCFGR, RCC_CFGR)의 일부 필드만 정의했다. HSE/PLL on/ready 같은 제어·상태 비트와 필드 이름·비트 위치는 레퍼런스 매뉴얼과 대조하지 않았다.
+- Chip 이름이 곧 Directory 이름이라 같은 Chip의 변형(Package·Speed Grade)을 한 Directory 안에서 나누는 방법은 아직 없다.
+- Voltage Scale과 Overdrive 같은 종속 규칙은 아직 없다.
+- Register는 PLL과 Bus Divider 설정(RCC_PLLCFGR, RCC_CFGR)의 일부 Field만 정의했다. HSE/PLL on/ready 같은 제어·상태 Bit와 Field 이름·Bit 위치는 Reference Manual과 대조하지 않았다.
 
-## gate 노드, `plls`, `driver`
+## gate Node, `plls`, `driver`
 
-- `gate`: 입력 `in` 하나를 가지며 상태는 `true`/`false`이다. 꺼지면 0 Hz이고 한계값 검사 대상에서 제외된다. 레지스터 필드에서는 map 인코딩(`"0": false, "1": true`)을 쓴다. 솔버는 게이트를 바꾸지 않는다.
-- `plls`(시트 파일): PLL 하나를 이루는 노드 묶음 `{id, label, m(divider), n(multiplier), outputs(divider 1~8개)}`. 다이어그램에서 이름 붙은 점선 상자로 묶인다. id는 노드 id와 겹치면 안 된다.
-- `groups`(시트 파일): 화면에서 하나의 상자로 묶을 노드 목록 `{id, label(선택), nodes}`. 동작에는 영향이 없다. `nodes`는 비어 있으면 안 되고 같은 시트 파일의 노드만 쓸 수 있으며, 그룹 id는 칩 전체에서 유일해야 한다. chipgen은 시트마다 노드 종류별 그룹(Clock sources, PLLs, Dividers, Clock muxes 등)을 쓴다.
-- `pll` 노드: PLL 하나를 출력 주파수 하나로 나타낸다. 칩셋 드라이버가 M/N 등 내부 값을 정하는 칩(clk_sim 칩)에서 쓴다. 내장 평가기와 솔버는 값을 그대로 출력으로 쓴다. PLL 내부 설정은 상태에 `<id>:<이름>` 정수로 함께 저장되고, 내장 평가기와 솔버는 쓰지 않는다.
-- `driver`(`chip.yaml`): 사용할 칩셋 드라이버(clk_sim target) 이름. 자세한 내용은 [driver-api.md](driver-api.md).
+- `gate`: 입력 `in` 하나를 가지며 상태는 `true`/`false`이다. 꺼지면 0 Hz이고 한계값 검사 대상에서 제외된다. Register Field에서는 map Encoding(`"0": false, "1": true`)을 쓴다. Solver는 gate를 바꾸지 않는다.
+- `plls`(Sheet 파일): PLL 하나를 이루는 Node 묶음 `{id, label, m(divider), n(multiplier), outputs(divider 1~8개)}`. Diagram에서 이름 붙은 점선 상자로 묶인다. id는 Node id와 겹치면 안 된다.
+- `groups`(Sheet 파일): 화면에서 하나의 상자로 묶을 Node 목록 `{id, label(선택), nodes}`. 동작에는 영향이 없다. `nodes`는 비어 있으면 안 되고 같은 Sheet 파일의 Node만 쓸 수 있으며, Group id는 Chip 전체에서 유일해야 한다. chipgen은 Sheet마다 Node 종류별 Group(Clock sources, PLLs, Dividers, Clock muxes 등)을 쓴다.
+- `pll` Node: PLL 하나를 출력 주파수 하나로 나타낸다. Chipset Driver가 M/N 등 내부 값을 정하는 Chip(clk_sim Chip)에서 쓴다. Built-in Model과 Solver는 값을 그대로 출력으로 쓴다. PLL 내부 설정은 상태에 `<id>:<name>` 정수로 함께 저장되고, Built-in Model과 Solver는 쓰지 않는다.
+- `driver`(`chip.yaml`): 사용할 Chipset Driver(clk_sim target) 이름. 자세한 내용은 [driver-api.md](driver-api.md).
 
-clk_sim 라이브러리에서 생성한 칩 정의(`npm run chipgen`, [driver-api.md](driver-api.md))는 직접 고치지 말고 다시 생성한다.
+clk_sim Library에서 생성한 Chip 정의(`npm run chipgen`, [driver-api.md](driver-api.md))는 직접 고치지 말고 다시 생성한다.
 
-노드의 `"port": true|false`는 이 클럭을 쓰는 곳에 선 대신 이름표를 그릴지 정한다(기본: source만 `true`).
+Node의 `"port": true|false`는 이 Clock을 쓰는 곳에 선 대신 Label을 그릴지 정한다(기본: source만 `true`).

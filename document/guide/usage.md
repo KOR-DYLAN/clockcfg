@@ -45,4 +45,4 @@
 - **note**: Simulator가 설정한 값과 다른 값을 썼다는 안내다(반올림, 거부).
 - **`Not complete`**: Dump나 Register 순서에 담지 못한 설정이 있다는 안내다. Board에 쓰기 전에 확인한다.
 
-Register 순서는 Simulator에서 만든 것이다. Board에 쓰기 전에 [한계](../driver-api.md#레지스터-설정-순서)를 읽어 본다.
+Register 순서는 Simulator에서 만든 것이다. Board에 쓰기 전에 [한계](../driver-api.md#register-설정-순서)를 읽어 본다.
