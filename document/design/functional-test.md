@@ -8,7 +8,7 @@
 
 | 단계 | 대상 | 명령 | Test 수 |
 |---|---|---|---|
-| T1 Unit | `src/lib`, `src/shared`의 함수. 예제 Chip 사용 | `npm test` | T1과 T2 합쳐 121 |
+| T1 Unit | `src/lib`, `src/shared`의 함수. 예제 Chip 사용 | `npm test` | T1과 T2 합쳐 123 |
 | T2 Library Integration | 설치된 모든 Chip의 clk_sim Library | `npm test` | |
 | T3 GUI | 실제 Electron 앱 | `npm run test:gui` | 32 |
 | T4 Driver | clock_simulator의 Driver | 그 Repository의 Test, Chip마다 6 | 12 |
@@ -59,6 +59,7 @@ Package를 Test할 때는 `CLOCKCFG_APP`에 실행 파일의 경로를 넣는다
 | TC-12 | Node 찾기 | 단어가 모두 있는 Node, 가장 맞는 것부터 | find-nodes: `the best fit comes first`, `every word has to be there, in any order, also in the label` |
 | TC-13 | 방향키 | 그 방향의 가까운 Node | nearest: `arrows go along rows and columns` |
 | TC-14 | Node보다 긴 이름 | 단어 사이에서 줄을 나누고 글자 크기를 맞춤 | brief-label: `a long name is divided between its words`, `the font is as large as the width allows` |
+| TC-15 | Request를 보낸 Page의 URL | 앱의 `index.html`만 허용. Windows의 Drive 글자는 대소문자를 구분하지 않음 | page-url: `only the page of the application is accepted`, `the case of the drive letter does not matter` |
 
 ### 설정과 계산
 
@@ -199,15 +200,9 @@ Automated Test가 없는 항목이다. 배포 전이나 관련 코드를 고쳤�
 | NFR-01 응답성 | [아키텍처 5.2](software-architecture.md#52-request-한-번) | TC-45 |
 | NFR-02 안정성 | [아키텍처 5.3](software-architecture.md#53-worker가-죽었을-때) | Code Review |
 | NFR-03 Data 보존 | 상세 3.3 | Code Review |
-| NFR-04 보안 | [아키텍처 8](software-architecture.md#8-보안-경계) | TC-04, 54 |
+| NFR-04 보안 | [아키텍처 8](software-architecture.md#8-보안-경계) | TC-04, 15, 54 |
 | NFR-05 이식성 | [아키텍처 4](software-architecture.md#4-deployment) | 환경마다 전체 Test |
 | NFR-06 확장성 | [아키텍처 2](software-architecture.md#2-layer-구조) | TC-08, 09 |
 | NFR-07 호환성 | [API 7](clk-sim-api.md#7-호환성) | TC-52, 53 |
 | NFR-08 재현성 | 상세 4.3 | TC-25 |
 | NFR-09 사용성 | 상세 7 | TC-81, 91, 92 |
-
-## 7. 알려진 문제
-
-| 문제 | 피하는 방법 |
-|---|---|
-| Windows에서 현재 Directory의 Drive 글자가 소문자(`c:\…`)이면 화면이 `failed to load: forbidden`만 보이고 GUI Test가 모두 실패한다. `src/main/main.ts`의 `fromOurPage`가 URL을 글자 그대로 비교하기 때문이다 | `cd C:\…`처럼 대문자로 이동한 뒤 실행 |

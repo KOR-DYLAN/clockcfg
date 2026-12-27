@@ -8,7 +8,7 @@ Layer와 부품의 큰 그림은 [아키텍처 설계서](software-architecture.
 
 ![Module Layer](svg/dd-layers.svg)
 
-`paths`와 `window-state`(L1)는 주로 L4가 쓰므로 뺐다.
+`paths`, `page-url`, `window-state`(L1)는 주로 L4가 쓰므로 뺐다.
 
 ## 2. Data Structure
 

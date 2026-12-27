@@ -1,5 +1,9 @@
 # 변경 내역
 
+## 다음 버전
+
+- Windows에서 드라이브 글자가 소문자인 경로(`c:\…`)로 실행해도 화면이 열립니다. 전에는 `failed to load: forbidden`만 나왔습니다.
+
 ## 0.3.5 (2026-12-27)
 
 - Windows에서 Visual Studio 없이 빌드할 수 있습니다. LLVM과 Windows SDK(`clang-sdk`) 또는 MinGW-w64(`mingw`)를 씁니다.

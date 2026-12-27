@@ -2,11 +2,11 @@
  * Electron main process: the window, and the IPC bridge between the page and the backend.
  */
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { app, BrowserWindow, dialog, ipcMain, IpcMainInvokeEvent, Menu, screen } from 'electron';
 import { BackendConfig, createBackend } from '../lib/backend';
 import { DEFAULT_CLK_SIM_ADDON, DEFAULT_PREBUILT_LIB_DIR } from '../lib/clk-sim';
+import { isPageOf } from '../lib/page-url';
 import { ROOT } from '../lib/paths';
 import { MIN_SIZE, readWindowState, writeWindowState } from '../lib/window-state';
 import type { Response } from '../shared/types';
@@ -57,7 +57,7 @@ function startWorker(backendConfig: BackendConfig): void {
 /* ---- window and IPC ------------------------------------------------------------------------- */
 
 const fromOurPage = (event: { senderFrame: IpcMainInvokeEvent['senderFrame'] }): boolean =>
-    event.senderFrame?.url === pathToFileURL(PAGE).href;
+    isPageOf(event.senderFrame?.url, PAGE);
 
 const FORBIDDEN: Response = { status: 403, body: { error: 'forbidden' } };
 
