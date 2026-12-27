@@ -1,0 +1,4 @@
+name: pmc_example
+title: PMC example
+all_plls_on: false
+all_gates_on: false

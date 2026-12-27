@@ -1,0 +1,103 @@
+{
+    "version": 1,
+    "subsystem": "pmc",
+    "clocks": [
+        {
+            "node": "main_xtal",
+            "rate": 24000000,
+            "enable": true
+        },
+        {
+            "node": "mainck",
+            "mux": 1
+        },
+        {
+            "node": "cpupll",
+            "pll": {
+                "mul": 41,
+                "frac": 2796202,
+                "div": 1
+            },
+            "enable": true
+        },
+        {
+            "node": "syspll",
+            "pll": {
+                "mul": 50,
+                "frac": 0,
+                "div": 3
+            },
+            "enable": true
+        },
+        {
+            "node": "ddrpll",
+            "pll": {
+                "mul": 44,
+                "frac": 1747626,
+                "div": 2
+            },
+            "enable": true
+        },
+        {
+            "node": "imgpll",
+            "pll": {
+                "mul": 33,
+                "frac": 1048576,
+                "div": 3
+            },
+            "enable": true
+        },
+        {
+            "node": "ethpll",
+            "pll": {
+                "mul": 46,
+                "frac": 3670016,
+                "div": 9
+            },
+            "enable": true
+        },
+        {
+            "node": "fclk",
+            "mux": 2,
+            "div": 1
+        },
+        {
+            "node": "mck0",
+            "div": 5
+        },
+        {
+            "node": "mck1",
+            "mux": 5,
+            "div": 2,
+            "enable": true
+        },
+        {
+            "node": "mck3",
+            "mux": 7,
+            "div": 1,
+            "enable": true
+        },
+        {
+            "node": "mck4",
+            "mux": 5,
+            "div": 1,
+            "enable": true
+        },
+        {
+            "node": "gclk_flexcom0",
+            "mux": 5,
+            "div": 8,
+            "enable": true
+        },
+        {
+            "node": "periph_flexcom0",
+            "enable": true
+        },
+        {
+            "node": "pck0",
+            "mux": 2,
+            "div": 1,
+            "enable": true
+        }
+    ]
+}

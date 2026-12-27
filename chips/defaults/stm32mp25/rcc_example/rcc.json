@@ -1,0 +1,131 @@
+{
+    "version": 1,
+    "subsystem": "rcc",
+    "clocks": [
+        {
+            "node": "hse",
+            "rate": 40000000,
+            "enable": true
+        },
+        {
+            "node": "pll2_ref",
+            "mux": 1
+        },
+        {
+            "node": "pll4_ref",
+            "mux": 1
+        },
+        {
+            "node": "pll5_ref",
+            "mux": 1
+        },
+        {
+            "node": "pll6_ref",
+            "mux": 1
+        },
+        {
+            "node": "pll7_ref",
+            "mux": 1
+        },
+        {
+            "node": "pll2",
+            "pll": {
+                "fbdiv": 30,
+                "refdiv": 1,
+                "postdiv1": 2,
+                "postdiv2": 1,
+                "frac": 0
+            },
+            "enable": true
+        },
+        {
+            "node": "pll4",
+            "pll": {
+                "fbdiv": 30,
+                "refdiv": 1,
+                "postdiv1": 1,
+                "postdiv2": 1,
+                "frac": 0
+            },
+            "enable": true
+        },
+        {
+            "node": "pll5",
+            "pll": {
+                "fbdiv": 133,
+                "refdiv": 2,
+                "postdiv1": 5,
+                "postdiv2": 1,
+                "frac": 0
+            },
+            "enable": true
+        },
+        {
+            "node": "pll6",
+            "pll": {
+                "fbdiv": 25,
+                "refdiv": 1,
+                "postdiv1": 2,
+                "postdiv2": 1,
+                "frac": 0
+            },
+            "enable": true
+        },
+        {
+            "node": "pll7",
+            "pll": {
+                "fbdiv": 24,
+                "refdiv": 1,
+                "postdiv1": 5,
+                "postdiv2": 1,
+                "frac": 9663676
+            },
+            "enable": true
+        },
+        {
+            "node": "icn_hs_mcu",
+            "mux": 0,
+            "div": 3
+        },
+        {
+            "node": "icn_apb1",
+            "div": 2
+        },
+        {
+            "node": "ker_usart2_uart4",
+            "mux": 0,
+            "div": 12,
+            "enable": true
+        },
+        {
+            "node": "ker_ospi1",
+            "mux": 1,
+            "div": 4,
+            "enable": true
+        },
+        {
+            "node": "ker_sdmmc1",
+            "mux": 0,
+            "div": 6,
+            "enable": true
+        },
+        {
+            "node": "ker_eth1_ethsw",
+            "mux": 2,
+            "div": 4,
+            "enable": true
+        },
+        {
+            "node": "periph_usart2",
+            "enable": true
+        },
+        {
+            "node": "periph_ospi1",
+            "enable": true
+        },
+        {
+            "node": "periph_sdmmc1",
+            "enable": true
+        }
+    ]
+}
