@@ -1,21 +1,21 @@
-# 새 칩셋 추가
+# 새 Chipset 추가
 
-clockcfg의 코드는 고치지 않는다. **clock_simulator에서 칩 드라이버를 만들고, 그 라이브러리를 clockcfg에 넣어 칩 정의를 생성**한다.
+clockcfg의 코드는 고치지 않는다. **clock_simulator에서 Chip Driver를 만들고, 그 Library를 clockcfg에 넣어 Chip 정의를 생성**한다.
 
 ```
-clock_simulator                               clockcfg
-1 드라이버 → 2 테스트 → 3 라이브러리 ──복사──► 4 칩 정의 생성 → 5 프리셋 → 6 확인 → 7 커밋
+clock_simulator                         clockcfg
+1 Driver → 2 Test → 3 Library ──복사──► 4 Chip 정의 생성 → 5 Preset → 6 확인 → 7 Commit
 ```
 
-두 저장소를 나란히 받아 두고([환경 구성](setup.md#칩-라이브러리를-직접-빌드할-때)), 아래의 `mychip`을 추가할 칩 이름(소문자)으로 바꿔 실행한다.
+두 Repository를 나란히 받아 두고([환경 구성](setup.md#chip-library를-직접-build할-때)), 아래의 `mychip`을 추가할 Chip 이름(소문자)으로 바꿔 실행한다.
 
-> 라이브러리 없이 그림과 계산만 필요하면 YAML을 직접 쓸 수도 있다: [clock-model.md](../clock-model.md#칩-추가-방법)
+> Library 없이 그림과 계산만 필요하면 YAML을 직접 쓸 수도 있다: [clock-model.md](../clock-model.md#칩-추가-방법)
 
-## 1, 2. 드라이버 작성과 테스트
+## 1, 2. Driver 작성과 Test
 
 clock_simulator의 `document/new-chip.md`를 따른다. `make test TARGET=mychip`이 통과하면 다음으로 간다.
 
-## 3. 라이브러리 빌드와 복사
+## 3. Library Build와 복사
 
 `clock_simulator`에서 실행한다. 쓸 OS와 CPU마다 하나씩 필요하다.
 
@@ -29,7 +29,7 @@ foreach ($arch in 'x64', 'arm64') {
 }
 ```
 
-`build\lib\dist`는 실행할 때마다 비워지므로, 다음 CPU를 빌드하기 전에 복사한다.
+`build\lib\dist`는 실행할 때마다 비워지므로, 다음 CPU를 Build하기 전에 복사한다.
 
 **Linux** (이 PC용)
 
@@ -39,7 +39,7 @@ dir=../clockcfg/prebuilt/lib/$(node -p 'process.platform + "-" + process.arch')
 mkdir -p "$dir" && cp build/lib/dist/lib/*.so "$dir"/
 ```
 
-## 4. 칩 정의 생성
+## 4. Chip 정의 생성
 
 여기부터는 `clockcfg`에서 실행한다.
 
@@ -47,9 +47,9 @@ mkdir -p "$dir" && cp build/lib/dist/lib/*.so "$dir"/
 npm run chipgen -- mychip
 ```
 
-`chips/mychip/`에 `chip.yaml`, 시트별 YAML, `layout.xml`이 생긴다. **직접 고치지 말고**, 라이브러리나 프리셋이 바뀌면 다시 생성한다.
+`chips/mychip/`에 `chip.yaml`, Sheet별 YAML, `layout.xml`이 생긴다. **직접 고치지 말고**, Library나 Preset이 바뀌면 다시 생성한다.
 
-## 5. 프리셋
+## 5. Preset
 
 앱을 처음 열었을 때의 설정이다. **없으면 PLL이 모두 꺼진 상태가 기본값이 되고 `npm test`의 일부가 실패**한다.
 
@@ -77,21 +77,21 @@ all_gates_on: false
 }
 ```
 
-| 키 | 값 |
+| Key | 값 |
 |---|---|
-| `node` | 라이브러리의 노드 이름 |
+| `node` | Library의 Node 이름 |
 | `rate` | 주파수, Hz 숫자 |
 | `mux` | 입력의 번호 (0부터) |
-| `div` | 분주비 |
-| `pll` | PLL 매개변수. 이름은 `ckc_tool_pll.c`의 필드 이름 |
+| `div` | Divider Ratio |
+| `pll` | PLL Parameter. 이름은 `ckc_tool_pll.c`의 Field 이름 |
 | `enable` | `true` / `false` |
 
 반드시 지킬 것:
 
-- **적은 순서대로 적용**된다. 발진기 → PLL 기준 클럭 → PLL → 나머지 순서로 적는다.
-- PLL 기준 클럭은 **쓰지 않는 PLL의 것까지** 켜져 있는 발진기로 맞춘다.
-- PLL을 하나 이상 켜고, 그 PLL을 쓰는 클럭도 하나 이상 켠다.
-- 시뮬레이터의 `ckc-summary` 예제 JSON은 그대로 쓸 수 없다. `"40MHz"`는 `40000000`으로, `"parent": "hse"`는 `"mux": 번호`로 바꾼다.
+- **적은 순서대로 적용**된다. Oscillator → PLL Reference Clock → PLL → 나머지 순서로 적는다.
+- PLL Reference Clock은 **쓰지 않는 PLL의 것까지** 켜져 있는 Oscillator로 맞춘다.
+- PLL을 하나 이상 켜고, 그 PLL을 쓰는 Clock도 하나 이상 켠다.
+- Simulator의 `ckc-summary` 예제 JSON은 그대로 쓸 수 없다. `"40MHz"`는 `40000000`으로, `"parent": "hse"`는 `"mux": 번호`로 바꾼다.
 
 저장한 뒤 **다시 생성**한다.
 
@@ -107,11 +107,11 @@ npm run test:gui
 npm start
 ```
 
-테스트는 설치된 모든 칩을 자동으로 검사하므로 따로 추가할 것이 없다. 앱에서는 칩 목록에 나오는지, 기본 설정에 오류나 note가 없는지, 주요 클럭의 주파수가 데이터 시트와 맞는지 본다.
+Test는 설치된 모든 Chip을 자동으로 검사하므로 따로 추가할 것이 없다. 앱에서는 Chip 목록에 나오는지, 기본 설정에 오류나 note가 없는지, 주요 Clock의 주파수가 Datasheet와 맞는지 본다.
 
-## 7. 커밋
+## 7. Commit
 
-칩 정의와 라이브러리는 실수로 올라가지 않게 `.gitignore`에 있어 `-f`가 필요하다. **공개해도 되는 칩인지 먼저 확인한다.**
+Chip 정의와 Library는 실수로 올라가지 않게 `.gitignore`에 있어 `-f`가 필요하다. **공개해도 되는 Chip인지 먼저 확인한다.**
 
 ```sh
 git add -f chips/mychip chips/defaults/mychip prebuilt/lib/*/*mychip.*
@@ -119,15 +119,15 @@ git status
 git commit -m "add mychip"
 ```
 
-## 체크리스트
+## Checklist
 
 - [ ] clock_simulator: `make test TARGET=mychip`, `make misra` 통과
-- [ ] 라이브러리: `prebuilt/lib/`에 배포할 OS와 CPU마다 하나씩
-- [ ] `chips/defaults/mychip/` 프리셋을 만들고 `chipgen` 다시 실행
+- [ ] Library: `prebuilt/lib/`에 배포할 OS와 CPU마다 하나씩
+- [ ] `chips/defaults/mychip/` Preset을 만들고 `chipgen` 다시 실행
 - [ ] `npm test`, `npm run test:gui` 통과
-- [ ] README의 지원 칩과 CHANGELOG 갱신
-- [ ] 두 저장소 모두 커밋
+- [ ] README의 지원 Chip과 CHANGELOG 갱신
+- [ ] 두 Repository 모두 Commit
 
-## 이미 있는 칩의 드라이버를 고쳤을 때
+## 이미 있는 Chip의 Driver를 고쳤을 때
 
-3 → 4 → 6 → 7만 한다. 모든 OS와 CPU의 라이브러리를 함께 갱신한다.
+3 → 4 → 6 → 7만 한다. 모든 OS와 CPU의 Library를 함께 갱신한다.

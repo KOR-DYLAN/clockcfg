@@ -1,15 +1,15 @@
 # clockcfg
 
-칩의 클럭 트리를 다이어그램으로 보면서 설정을 바꾸고, 각 클럭의 주파수와 오류를 바로 확인하는 데스크톱 앱이다. STM32CubeMX의 **Clock Configuration** 화면과 같은 방식이다.
+Chip의 Clock Tree를 Diagram으로 보면서 설정을 바꾸고, 각 Clock의 주파수와 오류를 바로 확인하는 Desktop 앱이다. STM32CubeMX의 **Clock Configuration** 화면과 같은 방식이다.
 
-- **지원 칩**: SAMA7G5, STM32MP25. 코드를 고치지 않고 [추가](document/guide/new-chip.md)할 수 있다.
+- **지원 Chip**: SAMA7G5, STM32MP25. 코드를 고치지 않고 [추가](document/guide/new-chip.md)할 수 있다.
 - **지원 OS**: Windows 10 이상, Linux (x64, ARM64)
 
 ## 빠른 시작
 
-**쓰기만 할 때**: 받은 패키지를 설치한다. → [실행 가이드](document/guide/run.md#패키지로-실행)
+**쓰기만 할 때**: 받은 Package를 설치한다. → [실행 가이드](document/guide/run.md#package로-실행)
 
-**소스에서 실행할 때**: [환경을 구성](document/guide/setup.md)한 뒤 아래를 그대로 실행한다.
+**Source에서 실행할 때**: [환경을 구성](document/guide/setup.md)한 뒤 아래를 그대로 실행한다.
 
 ```sh
 git clone https://github.com/KOR-DYLAN/clockcfg.git
@@ -26,24 +26,24 @@ npm start
 | 하려는 일 | 문서 |
 |---|---|
 | 개발 PC에 필요한 것 설치 | [환경 구성](document/guide/setup.md) |
-| 빌드, 테스트 | [빌드](document/guide/build.md) |
-| 앱 실행, 데이터 위치 | [실행](document/guide/run.md) |
-| 화면 기능과 단축키 | [사용법](document/guide/usage.md) |
-| `.deb`, `.zip` 만들기, 새 버전 내기 | [패키징과 릴리스](document/guide/packaging.md) |
-| 새 칩셋 추가 | [새 칩셋 추가](document/guide/new-chip.md) |
-| 어디에 무엇이 있고, 어디를 고치나 | [프로젝트 구조](document/guide/structure.md) |
+| Build, Test | [Build](document/guide/build.md) |
+| 앱 실행, Data 위치 | [실행](document/guide/run.md) |
+| 화면 기능과 Shortcut | [사용법](document/guide/usage.md) |
+| `.deb`, `.zip` 만들기, 새 Version 내기 | [Packaging과 Release](document/guide/packaging.md) |
+| 새 Chipset 추가 | [새 Chipset 추가](document/guide/new-chip.md) |
+| 어디에 무엇이 있고, 어디를 고치나 | [Project 구조](document/guide/structure.md) |
 | 오류가 났을 때 | [문제 해결](document/guide/troubleshooting.md) |
 
 ### 구현: 동작 원리
 
 | 내용 | 문서 |
 |---|---|
-| 전체 구조, 실행 흐름, 보안 | [architecture.md](document/architecture.md) |
-| 칩 정의(YAML) 형식과 계산 규칙 | [clock-model.md](document/clock-model.md) |
-| clk_sim 라이브러리 연동, 칩 정의 생성 | [driver-api.md](document/driver-api.md) |
-| 목표 주파수 역산 | [solver.md](document/solver.md) |
-| 화면과 백엔드 사이의 요청 | [api.md](document/api.md) |
-| 화면 구성, 레이아웃 편집 | [frontend.md](document/frontend.md) |
+| 전체 구조, Runtime 흐름, 보안 | [architecture.md](document/architecture.md) |
+| Chip 정의(YAML) 형식과 계산 규칙 | [clock-model.md](document/clock-model.md) |
+| clk_sim Library 연동, Chip 정의 생성 | [driver-api.md](document/driver-api.md) |
+| 목표 주파수로 Solve | [solver.md](document/solver.md) |
+| 화면과 Backend 사이의 Request | [api.md](document/api.md) |
+| 화면 구성, Layout 편집 | [frontend.md](document/frontend.md) |
 
 ### 설계: 요구사항, 구조, Test (UML)
 
@@ -63,10 +63,10 @@ npm start
 
 | 명령 | 하는 일 |
 |---|---|
-| `npm start` | TypeScript를 컴파일하고 실행 |
-| `npm run build` | 애드온(이 PC용)과 TypeScript 빌드 |
-| `npm test` | 테스트 |
-| `npm run test:gui` | 실제 앱을 띄워 화면 테스트 |
-| `npm run lint` / `npm run format` | 코드 스타일 검사 / 정리 |
-| `npm run chipgen -- <칩>` | 라이브러리에서 칩 정의 생성 |
+| `npm start` | TypeScript를 Compile하고 실행 |
+| `npm run build` | Addon(이 PC용)과 TypeScript Build |
+| `npm test` | Test |
+| `npm run test:gui` | 실제 앱을 띄워 GUI Test |
+| `npm run lint` / `npm run format` | Code Style 검사 / 정리 |
+| `npm run chipgen -- <chip>` | Library에서 Chip 정의 생성 |
 | `npm run package` | 설치 파일 만들기 |
