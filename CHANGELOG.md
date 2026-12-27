@@ -1,6 +1,6 @@
 # 변경 내역
 
-## 다음 버전
+## 0.3.5 (2026-12-27)
 
 - Windows에서 Visual Studio 없이 빌드할 수 있습니다. LLVM과 Windows SDK(`clang-sdk`) 또는 MinGW-w64(`mingw`)를 씁니다.
 
