@@ -1,0 +1,21 @@
+@startuml arch-worker-failure
+!include style.iuml
+participant "Renderer" as P $UI
+participant "main.ts" as M $HOST
+participant "worker 1" as W1 $SVC
+participant "worker 2" as W2 $SVC
+P -> M : Request A, B
+M -> W1 : A, B 전달
+W1 -->x M : error\n(처리되지 않은\nException)
+destroy W1
+loop pending의 모든 Request
+  M --> P : 500 "backend failed: …"
+end
+M -> M : pending.clear()
+M -> W2 ** : startWorker()
+P -> M : 다음 Request
+M -> W2 : 전달
+W2 --> M : Response
+M --> P : Response
+note over M : 앱과 창은 계속 살아 있고\n설정은 화면(store)에 남아 있다
+@enduml

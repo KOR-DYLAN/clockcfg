@@ -1,0 +1,41 @@
+@startuml arch-components
+!include style.iuml
+left to right direction
+component "Renderer\n(renderer)" as ui $UI
+component "Host\n(main, preload, worker)" as host $HOST
+component "Request Handler\n(backend)" as be $SVC
+component "Built-in Model\n(clock-model)" as cm $CORE
+component "Solver\n(solver)" as sol $DOM
+component "Driver Service\n(driver, register-sequence,\nmemory-image)" as drv $DOM
+component "Driver Access\n(DriverSession, ClkSimStore)" as da $ACC
+component "Chip Loader\n(ChipStore)" as cl $ACC
+component "Addon\n(clk_sim_addon)" as addon $NAT
+component "Chip Library\n(clk_sim_<chip>)" as lib $LIB
+database "chips/" as chips
+database "projects/\nlayouts/" as data
+interface "window.clk" as Iclk
+interface "Request" as Ireq
+interface "evaluate" as Iev
+interface "PllRates" as Ipll
+interface "ClkSimAddon" as Iadd
+interface "clk_sim_api_t" as Iapi
+Iclk -- host
+ui ..> Iclk : use
+Ireq -- be
+host ..> Ireq : use
+be ..> cl
+be ..> sol
+be ..> drv
+Iev -- cm
+be ..> Iev
+sol ..> Iev
+Ipll -- drv
+sol ..> Ipll
+drv ..> da
+Iadd -- addon
+da ..> Iadd
+Iapi -- lib
+addon ..> Iapi
+cl --> chips
+be --> data
+@enduml

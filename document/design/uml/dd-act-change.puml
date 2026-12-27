@@ -1,0 +1,33 @@
+@startuml dd-act-change
+!include style.iuml
+start
+:두 설정을 각각 Evaluate\n오류가 있으면 note;
+:compare(): 다른 설정을 찾는다;
+:External Clock 차이는 note로 분리;
+:각 설정을 적용해 Register Image 두 개를 만든다;
+:다른 Clock마다 쓰기 목록을 구한다;
+:orderChanges(): 순서를 정한다;
+note right
+  1. 끄는 gate
+  2. 바뀔 PLL에서 떠나는 Clock
+  3. PLL
+  4. 나머지
+  5. 켜는 gate
+  단, 도중에 어떤 Clock도 전후보다
+  빨라지거나 멈추지 않는 것을 먼저 고른다.
+end note
+:단계마다 값, mask, 대기 시간을 정한다;
+if (피할 수 없는 과속/정지가 있는가?) then (예)
+  :해당 Clock을 note로 알린다;
+endif
+:시작 Image에 순서를 Replay한다;
+if (목표 Image와 같은가?) then (예)
+else (아니요)
+  :Simulator에서 Replay해 Clock을 비교한다;
+  if (Clock이 다른가?) then (예)
+    :"Not complete" note를 맨 앞에 넣는다;
+  endif
+endif
+:RegisterSequence 반환;
+stop
+@enduml

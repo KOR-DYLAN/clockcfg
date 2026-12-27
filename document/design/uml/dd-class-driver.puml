@@ -1,0 +1,74 @@
+@startuml dd-class-driver
+!include style.iuml
+class DriverStore {
+  +open(name) : OpenResult
+}
+class DriverSession {
+  +name : string
+  +exclusive(body)
+  +reset()
+  +limits(chip)
+  +getRate(name), setRate(name, hz)
+  +determineRate(name, hz), canSetRate(name, hz)
+  +setParent(name, parent), getSource(name, expected)
+  +setDiv(name, divisor), getDiv(name)
+  +setEnable(name, on), getEnable(name)
+  +getPll(name), setParams(name, params), setSpread(name, spread)
+  +memoryMap(), readRegister(), writeRegister()
+  +registerWrites(name, path)
+  +sharedRegisters(), indexedRegisters(), clockRegisters()
+  +presetState(chip, root, preset) : State
+}
+class ClkSimStore {
+  -sessions : Map<target, ClkSimSession>
+  -addon : ClkSimAddon [0..1]
+  +open(target) : ClkSimOpenResult
+  -load(target) : string
+}
+class ClkSimSession {
+  +chipsetName : string
+  -handle
+  -names : Map<name, id>
+  +exclusive(body)
+  +idOf(name) : number
+  +reset()
+  +getSource(id, expected)
+  +setParams(id, changes)
+  {method} +… clk_sim_api_t의 함수마다 하나
+}
+interface ClkSimAddon <<interface>> {
+  load(file, target)
+  lock(), unlock()
+  init(handle), reset(handle)
+  getRate(handle, id) : [status, value]
+  {method} …
+}
+class "clk_sim_addon.c" as Addon <<Node-API>>
+interface clk_sim_api_t <<interface>>
+class "driver.ts" as Driver <<module>> {
+  +evaluateWithDriver(chip, session, state) : EvalResult
+  +driverRate(…) : DriverRate
+  +driverPll(…) : PllResult
+  +rateNode(…) : string
+  +pllRatesOf(chip, session) : PllRates
+}
+class "driver-apply.ts" as Apply <<module>> {
+  +applyState(chip, session, state, errors)
+}
+class "driver-read.ts" as Read <<module>> {
+  +readSettings(…) : State
+  +readBack(…) : State
+  +readRates(…) : Map<id, Hz>
+}
+Driver ..> Apply
+Driver ..> Read
+Apply ..> DriverSession
+Read ..> DriverSession
+DriverStore *-- "1  " ClkSimStore
+DriverStore ..> DriverSession : 만듦
+DriverSession o-- "1  " ClkSimSession
+ClkSimStore *-- "0..*  " ClkSimSession
+ClkSimSession --> "1  " ClkSimAddon
+Addon ..|> ClkSimAddon
+Addon ..> clk_sim_api_t : Function Pointer 호출
+@enduml

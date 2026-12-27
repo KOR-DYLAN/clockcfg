@@ -1,0 +1,42 @@
+@startuml req-domain
+!include style.iuml
+class "Project" as Project
+class "Layout" as Layout
+class "Chip" as Chip
+class "Preset" as Preset
+class "Register" as Reg
+class "Sheet" as Sheet
+class "Bit Field" as Field
+class "Node (Clock)" as Node {
+  종류
+  주파수 한도
+  입력 : Node [0..*]
+}
+class "설정" as State {
+  Node별 값
+  PLL Parameter
+}
+class "계산 Engine" as Engine <<interface>>
+class "Evaluate 결과" as Result {
+  Node별 주파수
+  오류, note
+}
+class "Register 쓰기 순서" as Seq
+class "Built-in Model" as Model
+class "clk_sim Driver" as Driver
+Project --> Chip
+Project *-- State
+Layout --> Chip
+Chip *-- "0..*     " Reg
+Chip *-- "1..*  " Sheet
+Chip *-- "0..*  " Preset
+Reg *-- "1..*  " Field
+Sheet *-- "1..*  " Node
+Field "0..*  " --> Node : 값을 나타냄
+Preset ..> State : 만듦
+State --> Engine : 입력
+Engine --> Result : 출력
+Engine <|.. Model
+Engine <|.. Driver
+Driver --> Seq : 만듦
+@enduml

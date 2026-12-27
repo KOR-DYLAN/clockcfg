@@ -1,0 +1,28 @@
+@startuml dd-act-solve
+!include style.iuml
+start
+:Request 검사 (목표 1~8개, 고정 Node, 오차);
+:compile(): Node를 index로 바꾸고 Topological Sort;
+:현재 설정으로 Evaluate;
+partition "1차 탐색" $DOM {
+  repeat
+    :오차 한도를 넓힌다\n1e-9, 1e-6, … max_error;
+    :mux를 목표에서 거슬러 결정;
+    :Divider/Multiplier 값 탐색\n(한도와 목표 범위로 Pruning);
+    :나머지 Node는 현재 값 우선으로 채움;
+    :후보를 Evaluate Engine으로 검증;
+  repeat while (해가 없고 한도가 남음?) is (예) not (아니요)
+}
+if (정확한 해가 있는가?) then (예)
+else (아니요)
+  partition "2차 탐색" $ACC {
+    :고정하지 않은 PLL마다 시도할 주파수\n(목표의 정수배, 현재에 가까운 순, 최대 512개);
+    :Driver가 실제로 내는 값으로 반올림;
+    :같은 방법으로 다시 탐색;
+    :더 가까운 해를 앞에,\nPLL을 바꾸지 않는 가까운 해 하나를 뒤에;
+  }
+endif
+:Sort: 오차 → 함께 바뀌는 Clock 수 → 변경 수;
+:SolveResult 반환;
+stop
+@enduml

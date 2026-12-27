@@ -1,0 +1,25 @@
+@startuml test-gui-sequence
+!include style.iuml
+participant "Test" as T $DOM
+participant "app.ts" as A $ACC
+participant "Electron 앱" as E $UI
+database "임시 Data Directory" as D
+T -> A : withApp(option)
+A -> D ** : 만들기
+A -> E ** : 실행 (CLOCKCFG_DATA = 임시 Directory,\nDebugging Protocol 켬)
+A -> E : 화면이 준비될 때까지 기다림
+loop 단계마다
+  T -> A : click, fill, key …
+  A -> E : Input Event
+  T -> A : until(조건), evaluate(식)
+  A -> E : 화면과 상태 읽기
+  E --> T : 값
+  T -> T : assert
+end
+opt 실패, 또는 Page의 Exception
+  A -> E : 화면 Capture
+  A --> T : PNG 경로와 함께 실패
+end
+A -> E !! : 종료
+A -> D !! : 삭제
+@enduml

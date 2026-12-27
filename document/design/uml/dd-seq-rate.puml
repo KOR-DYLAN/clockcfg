@@ -1,0 +1,31 @@
+@startuml dd-seq-rate
+!include style.iuml
+actor 사용자 as U
+participant "detail" as V $UI
+participant "backend" as B $SVC
+participant "driver" as D $DOM
+participant "DriverSession" as S $ACC
+U -> V : 주파수 입력
+V -> B : POST rate {node, rate, commit}
+B -> D : rateNode(node, hz)
+note right of D : gate가 입력을 통과만 시키면\n앞쪽에서 설정할 수 있는\nClock을 찾는다
+D --> B : 실제 대상 (없으면 오류)
+B -> D : driverRate(대상, hz, commit)
+D -> S : applyState(현재 설정)
+alt commit = false
+  D -> S : determineRate(hz)
+  S --> D : 가능한 주파수
+else commit = true
+  D -> S : setRate(hz), getRate()
+  D -> D : readBack()
+end
+alt 거부됨
+  D --> B : ok=false, 이유, 제안 값(suggest)
+  B --> V : RateResult
+  V --> U : 이유와 제안하는 값
+else 성공
+  B -> B : 전후를 Evaluate해 changes, affected,\nerrors, runs 계산
+  B --> V : RateResult (commit이면 state 포함)
+  V --> U : 함께 바뀌는 Clock과 결과
+end
+@enduml

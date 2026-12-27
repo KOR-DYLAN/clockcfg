@@ -1,0 +1,52 @@
+@startuml arch-layers
+!include style.iuml
+top to bottom direction
+package "L5 Renderer" as L5 $UI {
+  component "Controller, Store\n(controller, store,\nhistory, loader)" as ctl
+  component "View\n(diagram, tree-view,\ndetail, sidebar)" as view
+  component "Dialog\n(solver, compare, memory,\nsequence, projects)" as dlg
+  component "api.ts" as api
+}
+package "L4 Host" as L4 $HOST {
+  component "worker.ts  (worker Thread)" as worker
+  component "main.ts  (창, IPC, worker 관리)" as main
+  component "preload.ts  (window.clk 공개)" as pre
+}
+package "L3 Request Handler" as L3 $SVC {
+  component "backend.ts  (Route, 입력 검증, Project와 Layout 파일)" as be
+}
+package "L2 Domain" as L2 $DOM {
+  component "solver\naffected" as sol
+  component "Driver Service\n(driver, memory-image,\nregister-sequence, change-order)" as drv
+}
+package "L1 Access" as L1 $ACC {
+  component "Driver Access\n(driver-session, driver-apply,\ndriver-read, sim-defaults, clk-sim)" as da
+  component "File Access\n(chip-loader, layout-xml,\nwindow-state)" as fa
+}
+package "L0 Core" as L0 $CORE {
+  component "src/shared\n(types, structure, compare,\nrate-formula …)" as sh
+  component "clock-model\nproblems" as cm
+}
+package "N1 Native" as N1 $NAT {
+  component "clk_sim_addon.node  (Node-API, C)" as addon
+}
+package "N0 Chip Library" as N0 $LIB {
+  component "clk_sim_<chip>\n(clk_sim.h, clock_simulator Repository)" as lib
+}
+da --> cm
+main --> worker
+be --> sol
+api --> pre
+be --> drv
+worker --> be
+dlg --> ctl
+cm --> sh
+drv --> da
+be --> fa
+da --> addon
+addon --> lib
+ctl --> api
+sol --> cm
+pre --> main
+view --> ctl
+@enduml

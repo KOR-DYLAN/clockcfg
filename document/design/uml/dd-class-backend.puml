@@ -1,0 +1,61 @@
+@startuml dd-class-backend
+!include style.iuml
+class "backend.ts" as Backend <<module>> {
+  +createBackend(config) : Request
+  -routes : Record<string, Handler>
+  -getChip(name) : Chip
+  -openSession(chip) : OpenResult
+  -evaluateChip(chip, state) : EvalResult
+  -saveProject(file, chip, body)
+  -openProject(file, name) : Project
+}
+interface Request <<interface>> {
+  (method, route, body) : Response
+}
+class BackendConfig {
+  chipsDir : string
+  dataDir : string
+  driverDir : string
+  addonPath : string [0..1]
+}
+class Response {
+  status : number
+  body : unknown
+}
+class ChipStore {
+  -cache : Map<name, {stamp, chip}>
+  +list() : string[]
+  +get(name) : Chip
+  -stampOf(dir) : string
+}
+class DriverStore {
+  +fileFor(name) : string
+  +open(name) : OpenResult
+}
+class HttpError {
+  status : number
+}
+class BadRequest
+class ChipNotFound
+class Error
+class "main.ts" as Main <<module>> {
+  -pending : Map<id, Done>
+  -startWorker(config)
+  -createWindow()
+}
+class "worker.ts" as Worker <<module>>
+Backend ..|> Request
+Backend ..> BackendConfig
+Request ..> Response
+Backend *-- ChipStore
+Backend *-- DriverStore
+HttpError --|> Error
+BadRequest --|> Error
+ChipNotFound --|> Error
+Backend ..> HttpError
+Backend ..> BadRequest
+ChipStore ..> ChipNotFound
+Main --> Worker : Request 전달
+Worker --> Backend
+Main --> Backend : 종료 때의 Autosave
+@enduml

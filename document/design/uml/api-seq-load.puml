@@ -1,0 +1,26 @@
+@startuml api-seq-load
+!include style.iuml
+participant "호출하는 프로그램" as C $NAT
+participant "OS Loader" as O
+participant "clk_sim_<chip>" as L $LIB
+C -> O : LoadLibrary / dlopen(파일)
+C -> O : GetProcAddress / dlsym\n("clk_sim_<chip>_get_api")
+O --> C : Entry Point
+C -> L : get_api()
+L --> C : const clk_sim_api_t *api
+alt api->abi_version != CLK_SIM_ABI_VERSION
+  C -> C : 사용 중지
+else
+  C -> L : api->init()
+  opt 처음 호출
+    L -> L : External Clock의 처음 주파수 저장
+    L -> L : Node마다 caps 알아내기
+    L -> L : Register를 Power-on 상태로
+  end
+  C -> L : api->reset() (있으면)
+end
+note over C, L
+  뒤에 추가된 함수는 부르기 전에
+  struct_size와 NULL을 확인한다.
+end note
+@enduml

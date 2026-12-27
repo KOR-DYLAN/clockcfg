@@ -1,0 +1,31 @@
+@startuml dd-state-project
+!include style.iuml
+[*] --> Untitled : Chip 열기 (Session 없음)
+[*] --> 복원 : Chip 열기 (Autosave 있음)
+state "Untitled" as Untitled {
+  state "기본값 그대로" as U0
+  state "수정됨 ●" as U1
+  [*] --> U0
+  U0 --> U1 : 설정 변경<U+00A0><U+00A0><U+00A0><U+00A0>
+  U1 --> U0 : <U+00A0>Undo
+}
+state "Project 열림" as Named {
+  state "저장됨" as N0
+  state "수정됨 ●" as N1
+  [*] --> N0
+  N0 --> N1 : 설정 변경<U+00A0><U+00A0><U+00A0><U+00A0>
+  N1 --> N0 : <U+00A0>Save / Undo
+}
+state "마지막 Session 복원" as 복원
+복원 --> Named : Project 이름이 있고\n파일이 있음
+복원 --> Untitled : 그 밖
+Untitled --> Named : Save as
+Named --> Untitled : <U+00A0>New
+Untitled --> Named : Open
+Named --> Named : Save as, Open
+note bottom of Named
+  수정된 상태에서 New, Open, Chip 변경, Preset 변경을
+  하면 버릴지 먼저 묻는다 (guardDirty).
+  설정이 바뀔 때마다 400 ms 뒤 Autosave한다.
+end note
+@enduml

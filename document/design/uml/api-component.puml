@@ -1,0 +1,17 @@
+@startuml api-component
+!include style.iuml
+left to right direction
+component "clockcfg Addon" as addon $NAT
+component "다른 프로그램\n(C, Python ctypes …)" as other
+component "clk_sim_<chip>\n.dll / .so" as lib $LIB {
+  component "Entry Point\nclk_sim_<chip>_get_api" as entry
+  component "clk_sim.c" as impl
+  component "Tool API, Clock Driver,\nSimulation Register" as core
+}
+interface "clk_sim_api_t\n(clk_sim.h)" as api
+api --- entry
+addon ..> api
+other ..> api
+entry --> impl
+impl --> core
+@enduml

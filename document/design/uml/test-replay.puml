@@ -1,0 +1,15 @@
+@startuml test-replay
+!include style.iuml
+participant "Test" as T $DOM
+participant "register-sequence" as Q $DOM
+participant "clk_sim" as S $LIB
+T -> Q : changeSequence(설정 A, 설정 B)
+Q --> T : 쓰기 목록
+T -> S : reset, 설정 A 적용
+loop 쓰기마다
+  T -> S : write_sfr (mask가 있으면 읽고 합쳐서)
+end
+T -> S : 모든 Clock의 get_rate
+T -> S : reset, 설정 B 적용, get_rate
+T -> T : 두 주파수가 같은지 비교
+@enduml

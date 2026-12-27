@@ -1,0 +1,41 @@
+@startuml req-usecase-user
+!include style.iuml
+left to right direction
+actor "Board·Firmware 개발자" as user
+actor "clk_sim\nLibrary" as lib <<system>>
+rectangle clockcfg {
+    usecase "UC-05 Node 주파수 직접 설정" as u5
+    usecase "UC-02 Clock 설정 변경" as u2
+    usecase "UC-04 목표 주파수로 Solve" as u4
+    usecase "UC-08 두 설정 비교" as u8
+    usecase "UC-11 설정 변경 순서 출력" as u11
+    usecase "UC-03 주파수와 오류 확인" as u3
+    usecase "UC-06 PLL Ratio, SSC 설정" as u6
+    usecase "UC-01 Chip과 Preset 선택" as u1
+    usecase "UC-13 Register 값 내보내기" as u13
+    usecase "UC-12 Register Dump 읽기" as u12
+    usecase "UC-10 Register 쓰기 순서 출력" as u10
+    usecase "UC-07 Project 저장, 열기" as u7
+    usecase "UC-09 Node Layout 편집" as u9
+}
+u10 -- lib
+u5 ..> u3 : <<include>>
+u4 ..> u3 : <<include>>
+u8 <.. u11 : <<extend>>
+user -- u13
+user -- u8
+user -- u1
+user -- u2
+user -- u10
+u3 -- lib
+user -- u12
+u2 ..> u3 : <<include>>
+user -- u5
+u12 -- lib
+u6 ..> u3 : <<include>>
+user -- u6
+user -- u4
+user -- u9
+user -- u7
+u13 -- lib
+@enduml

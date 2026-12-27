@@ -1,0 +1,97 @@
+@startuml api-class
+!include style.iuml
+class clk_sim_api_t <<Function Table>> {
+  abi_version : uint32_t
+  struct_size : uint32_t
+  chipset_name : const char*
+  ..Lifecycle..
+  init(), deinit(), reset(), get_version()
+  ..Tree..
+  get_num_nodes(), get_node_info(), find_node()
+  ..주파수..
+  determine_rate(), set_rate(), get_rate()
+  parent_to_rate_flags(), get_rate_range()
+  ..입력, 켜기..
+  set_parent(), get_parent(), get_possible_parents()
+  set_enable(), get_enable()
+  ..Raw 값..
+  mux_set_value(), mux_get_value()
+  div_set_value(), div_get_value()
+  ..Parameter..
+  get_num_params(), get_param_info(), get_param_range()
+  get_params(), set_params()
+  get_spread(), set_spread(), get_rate_formula()
+  ..Register..
+  get_sfr_block_info(), get_mmio_path_info()
+  get_sfr_size(), get_sfr_base()
+  read_sfr(), write_sfr(), load_sfr_image()
+  dump_node_regs(), format_reg_detail()
+  ..Helper 함수..
+  setup_clock(), setup_source_then_leaf()
+  get_settle_time(), status_string()
+  set_log_callback(), show_clock_summary()
+}
+class clk_sim_node_info_t {
+  name : const char*
+  caps : uint32_t
+  block_id : uint32_t
+  num_parents : uint32_t
+  is_reserved : uint8_t
+}
+class clk_sim_rate_req_t {
+  rate : int64_t
+  min_rate, max_rate : int64_t
+  best_parent_id : uint32_t
+  best_parent_rate : int64_t
+}
+class clk_sim_param_info_t {
+  name : const char*
+  flags : uint32_t
+}
+class clk_sim_sfr_block_info_t {
+  alias, title, reg_map_name : const char*
+}
+class clk_sim_mmio_path_info_t {
+  name, alias : const char*
+}
+class clk_sim_reg_write_t {
+  node_id, block_id : uint32_t
+  phys_addr : uint32_t
+  offset : uint16_t
+  value : uint32_t
+  clock_name, reg_name : const char*
+}
+class clk_sim_version_t {
+  vendor_id, module_id : uint16_t
+  sw_major, sw_minor, sw_patch : uint8_t
+}
+enum clk_sim_status_t <<enumeration>> {
+  OK = 0
+  ERR = -1
+  INVAL = -2
+  RANGE = -3
+  NODE = -4
+  PARENT = -5
+  NOTSUP = -14
+}
+enum "CLK_SIM_CAP_*" as caps <<enumeration>> {
+  RATE = 1
+  PARENT = 2
+  DIV = 4
+  ENABLE = 8
+}
+enum "CLK_SIM_PARAM_F_*" as pf <<enumeration>> {
+  RATIO = 1
+  SPREAD = 2
+}
+clk_sim_api_t ..> clk_sim_status_t
+clk_sim_api_t ..> clk_sim_node_info_t
+clk_sim_api_t ..> clk_sim_rate_req_t
+clk_sim_api_t ..> clk_sim_param_info_t
+clk_sim_api_t ..> clk_sim_sfr_block_info_t
+clk_sim_api_t ..> clk_sim_mmio_path_info_t
+clk_sim_api_t ..> clk_sim_reg_write_t
+clk_sim_api_t ..> clk_sim_version_t
+clk_sim_node_info_t ..> caps
+clk_sim_param_info_t ..> pf
+@enduml

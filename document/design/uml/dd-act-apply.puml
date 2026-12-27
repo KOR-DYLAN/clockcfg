@@ -1,0 +1,40 @@
+@startuml dd-act-apply
+!include style.iuml
+start
+:reset() — Power-on 상태;
+partition "Source" $LIB {
+  :External Clock set_rate;
+  :끌 수 있는 Oscillator를 모두 켠다;
+}
+partition "PLL" $ACC {
+  :PLL Reference Clock 경로의 mux, Divider;
+  :PLL set_enable, set_rate\n저장된 Ratio가 있으면 set_params;
+  note right
+    꺼 둘 PLL도 기본 주파수가 있으면
+    잠시 켜 둔다. 꺼진 입력은
+    mux가 고를 수 없기 때문.
+  end note
+}
+partition "mux와 Divider" $DOM {
+  :모든 mux set_parent;
+  :모든 Divider div_set_value;
+  if (거부된 mux가 있는가?) then (예)
+    :거부된 mux를 다시 set_parent;
+    if (또 거부?) then (예)
+      :오류 기록\n(follows = 입력 Node);
+    endif
+    :Divider를 다시 적용;
+  else (아니요)
+  endif
+}
+partition "gate" $SVC {
+  :gate set_enable;
+  :주파수가 없는 복합 Clock의 입력을 다시 선택;
+  :gate set_enable 다시;
+}
+partition "끄기" $CORE {
+  :잠시 켜 둔 PLL을 끈다;
+  :끌 Oscillator를 끈다;
+}
+stop
+@enduml

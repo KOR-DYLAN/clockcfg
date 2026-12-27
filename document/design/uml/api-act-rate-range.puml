@@ -1,0 +1,19 @@
+@startuml api-act-rate-range
+!include style.iuml
+start
+:get_rate_range(node);
+if (Driver가 최소나 최대를 아는가?) then (예)
+  :아는 값을 넣고, 모르는 쪽은 0;
+else (아니요)
+  :determine_rate()로 받아들이는 주파수를\n2배씩 올리며 찾는다 (1 MiHz부터);
+  if (찾았고, 상한이 있는가?) then (예)
+    :Binary Search로 최소와 최대를 찾는다;
+  else (아니요)
+    :NOTSUP 또는 다른 상태;
+    stop
+  endif
+endif
+:OK;
+note right : Register를 쓰지 않는다
+stop
+@enduml

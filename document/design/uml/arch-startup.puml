@@ -1,0 +1,39 @@
+@startuml arch-startup
+!include style.iuml
+actor 사용자 as U
+participant "main.ts" as M $HOST
+participant "worker.ts" as W $SVC
+participant "Renderer\nmain.ts" as P $UI
+participant "ChipStore" as C $ACC
+participant "ClkSimStore" as D $ACC
+U -> M : 실행
+activate M
+M -> M : config()\n환경 변수와 기본 경로
+M -> W ** : new Worker(workerData)
+W -> W : createBackend()
+M -> M : createBackend()\n(종료 때의 Sync Request용)
+M -> M : 창 위치 복원 (window.json)
+M -> P ** : loadFile(index.html)
+deactivate M
+activate P
+P -> W : GET chips
+W -> C : list()
+W --> P : Chip 이름 목록
+P -> W : GET chip/<마지막 Chip>
+W -> C : get() → loadChip()
+W -> D : open(driver)
+alt Library 있음
+  D --> W : session
+else 없음, ABI 다름, Addon 없음
+  D --> W : why (이유)
+  note right of W : Built-in Model로 계속하고\n이유를 화면에 알린다
+end
+W --> P : Chip 정의, 기본값, 한도, Engine, Preset
+P -> W : GET layout/<chip>, GET autosave/<chip>
+W --> P : Layout, 마지막 Session (없으면 404)
+P -> P : build()
+P -> W : POST evaluate
+W --> P : EvalResult
+P --> U : Diagram
+deactivate P
+@enduml

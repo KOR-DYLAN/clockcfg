@@ -1,0 +1,91 @@
+@startuml dd-class-chip
+!include style.iuml
+class Chip {
+  chip : string
+  title : string [0..1]
+  driver : string [0..1]
+  state_version : number [0..1]
+  defaults_preset : string [0..1]
+  flash : {node, step} [0..1]
+  summary : string [0..*]
+}
+class Sheet {
+  id : string
+  title : string
+}
+class ClockNode {
+  id : string
+  type : NodeType
+  label : string
+  sheet : string
+  in : string [0..1]
+  inputs : string [0..*]
+  default : Value [0..1]
+  values : number [0..*]
+  range : [min, max] [0..1]
+  freq : number [0..1]
+  hw : string [0..1]
+  port : boolean [0..1]
+}
+enum NodeType <<enumeration>> {
+  source
+  mux
+  divider
+  multiplier
+  pll
+  gate
+  mulcond
+  out
+}
+class Limit {
+  min : number [0..1]
+  max : number [0..1]
+}
+class Register {
+  id : string
+  address : string [0..1]
+  reset : number | string [0..1]
+}
+class RegisterField {
+  name : string
+  bits : [high, low]
+  node : string
+}
+class FieldMapping {
+  match : string
+  value : Value
+}
+class Pll {
+  id : string
+  m : string
+  n : string
+  outputs : string [1..8]
+}
+class NodeGroup {
+  id : string
+  nodes : string [1..*]
+}
+class Position {
+  x : number
+  y : number
+  port : boolean [0..1]
+}
+class ChipResponse {
+  default_state : State
+  limits : Limit [0..*]
+  engine : EngineInfo
+  presets : ChipPresetInfo [0..*]
+}
+Chip <|-- ChipResponse
+Chip *-- "1..*  " Sheet
+Chip *-- "1..*  " ClockNode
+Chip *-- "0..*  " Register
+Chip *-- "0..*  " Pll
+Chip *-- "0..*     " NodeGroup
+Chip *-- "0..*      " Position : layout
+ClockNode --> "1  " NodeType
+ClockNode *-- "0..1  " Limit
+Register *-- "1..*  " RegisterField
+RegisterField *-- "0..*  " FieldMapping : map
+RegisterField ..> ClockNode : node
+@enduml

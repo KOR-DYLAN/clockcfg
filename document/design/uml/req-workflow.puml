@@ -1,0 +1,26 @@
+@startuml req-workflow
+!include style.iuml
+start
+:«사용자» Chip을 고른다; <<#DCEBFA>>
+:Chip 정의를 읽고 검증한다;
+if (정의가 올바른가?) then (아니요)
+  :파일 이름과 원인을 표시한다;
+  stop
+else (예)
+endif
+:마지막 Session 또는 기본값을 불러온다;
+while (오류가 있거나 목표와 다른가?) is (예)
+  :«사용자» 값을 바꾸거나 Solve, Preset을 쓴다; <<#DCEBFA>>
+  :주파수를 계산한다\n(clk_sim, Library가 없으면 Built-in Model);
+  :주파수, 오류, note를 표시한다;
+  :Autosave한다;
+endwhile (아니요)
+fork
+  :«사용자» Project로 저장한다; <<#DCEBFA>>
+fork again
+  :«사용자» Register 쓰기 순서를 복사한다; <<#DCEBFA>>
+fork again
+  :«사용자» Register 값을 내보낸다; <<#DCEBFA>>
+end fork
+stop
+@enduml

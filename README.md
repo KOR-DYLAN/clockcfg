@@ -45,6 +45,18 @@ npm start
 | 화면과 백엔드 사이의 요청 | [api.md](document/api.md) |
 | 화면 구성, 레이아웃 편집 | [frontend.md](document/frontend.md) |
 
+### 설계: 요구사항, 구조, Test (UML)
+
+| 내용 | 문서 |
+|---|---|
+| 무엇을 해야 하는가 | [요구사항 명세서](document/design/requirements.md) |
+| Layer, Component, Runtime 구조 | [아키텍처 설계서](document/design/software-architecture.md) |
+| Class, Sequence, Algorithm | [상세 설계서](document/design/detailed-design.md) |
+| Test Case와 Traceability Matrix | [기능 테스트 명세서](document/design/functional-test.md) |
+| `clk_sim.h`의 함수와 규칙 | [clk_sim API 명세서](document/design/clk-sim-api.md) |
+
+표기와 Diagram을 고치는 방법은 [설계 문서 안내](document/design/README.md)에 있습니다.
+
 바뀐 점은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.
 
 ## 자주 쓰는 명령

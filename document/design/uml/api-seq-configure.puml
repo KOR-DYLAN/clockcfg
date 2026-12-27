@@ -1,0 +1,23 @@
+@startuml api-seq-configure
+!include style.iuml
+participant "호출하는 프로그램" as C $NAT
+participant "clk_sim_<chip>" as L $LIB
+C -> C : Process Global Lock
+C -> L : reset()
+C -> L : set_rate(External Clock, Hz, AUTO)
+C -> L : set_parent(PLL Reference Clock, Oscillator)
+C -> L : set_enable(PLL, 1)
+C -> L : set_rate(PLL, Hz, AUTO)
+alt OK
+  C -> L : get_rate(PLL, &hz)
+  L --> C : 실제 주파수 (설정한 값보다 낮을 수 있음)
+else RANGE, PARENT, …
+  C -> L : status_string(status)
+  L --> C : 이유
+end
+C -> L : set_parent(Clock, PLL)
+C -> L : div_set_value(Clock, Divider Ratio - 1)
+C -> L : set_enable(Clock, 1)
+C -> L : get_rate(Clock, &hz)
+C -> C : Lock 해제
+@enduml

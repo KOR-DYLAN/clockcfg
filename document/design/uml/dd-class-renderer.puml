@@ -1,0 +1,79 @@
+@startuml dd-class-renderer
+!include style.iuml
+top to bottom direction
+package "View" $UI {
+  class "diagram" as DG <<module>> {
+    +build()
+    +paintDiagram()
+    +showSheet(id)
+  }
+  class "tree-view" as TV <<module>> {
+    +updateTree()
+    +setView(view)
+  }
+  class "detail" as DT <<module>> {
+    +select(id)
+    +updateDetail()
+  }
+  class "sidebar" as SB <<module>> {
+    +paintSidebar(result)
+  }
+  class "widgets" as WG <<module>> {
+    +valueEditor(), inputSelect()
+    +powerSwitch(), pllEditor()
+  }
+}
+package "Dialog" $UI {
+  class "solver-dialog" as SD <<module>>
+  class "memory-dialog" as MD <<module>>
+  class "sequence-dialog" as QD <<module>>
+  class "compare-dialog" as CD <<module>>
+}
+package "Controller, Store" $UI {
+  class "store" as ST <<module>> {
+    +app : 화면 상태
+    +nodeById(), consumersOf()
+    +limitOf(), isPort()
+  }
+  class "history" as HI <<module>> {
+    -past, future : State[]
+    +remember(before, key)
+    +step(direction, current)
+  }
+  class "projects" as PR <<module>> {
+    +stateChanged()
+    +restoreSettings(preset)
+    +guardDirty(next, cancel)
+  }
+  class "loader" as LD <<module>> {
+    +loadChip(name, preset)
+  }
+  class "controller" as CT <<module>> {
+    +applyChanges(changes, key)
+    +commitValue(id, value)
+    +applyStateWithHighlight(state)
+    +evaluate()
+    +paint()
+  }
+}
+package "Bridge" $UI {
+  class "api" as AP <<module>> {
+    +api(route, method, body)
+  }
+}
+CD ..> QD
+CT ..> ST
+CD ..> CT
+CT ..> SB
+TV ..> WG
+CT ..> DT
+CT ..> HI
+CT ..> PR
+PR ..> AP
+SD ..> CT
+CT ..> DG
+LD ..> CT
+CT ..> TV
+MD ..> CD
+DG ..> WG
+@enduml

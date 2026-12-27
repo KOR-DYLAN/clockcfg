@@ -1,0 +1,29 @@
+@startuml dd-seq-close
+!include style.iuml
+actor 사용자 as U
+participant "Renderer" as P $UI
+participant "main.ts" as M $HOST
+participant "backend\n(main Thread)" as B $SVC
+database "Disk" as F
+U -> M : 창 닫기
+M -> F : window.json (위치, 크기)
+M -> P : beforeunload
+opt Autosave가 아직 안 됨
+  P -> M : requestSync PUT autosave/<chip>
+  M -> B : direct(…)
+  B -> F : <file>.tmp 쓰기
+  B -> F : 이름 바꾸기 (Atomic 교체)
+  B --> M : 200
+  M --> P : Response
+end
+opt 저장하지 않은 Layout이 있음
+  P --> M : 닫기 막음
+  M -> U : "The layout has unsaved changes."
+  alt Cancel
+    U --> M : 창 유지
+  else Close without saving
+    U --> M : 닫기 계속
+  end
+end
+M -> M : window-all-closed → quit
+@enduml

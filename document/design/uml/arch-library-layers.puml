@@ -1,0 +1,30 @@
+@startuml arch-library-layers
+!include style.iuml
+top to bottom direction
+package "C1 External Interface" $NAT {
+  component "clk_sim.c, clk_sim_lock.c  (clk_sim_api_t 제공)" as api
+}
+package "C2 Host Tool" $ACC {
+  component "Tool API  (host/ckc_tool.h)" as tool
+  component "Chip별 Tool 코드  (host/<chip>/)" as toolc
+}
+package "C3 Clock Driver" $DOM {
+  component "common/ctrl  (drivers/ckc: ckc_core, ckc_target)" as core
+  component "<chip>/ctrl, pll\nRegister 제어" as chipctl
+  component "<chip>/node\nClock Tree 표" as node
+}
+package "C4 Register Access" $CORE {
+  component "common/mmio  (ckc_reg, ckc_mmio)" as mmio
+  component "Simulation Register, RAM  (ckc_sim_mmio.c)" as ram
+  component "Register Model, 선택  (host/<chip>/ckc_sim_model.c)" as model
+}
+api --> tool
+api --> core
+tool --> toolc
+toolc --> core
+core --> chipctl
+core --> node
+chipctl --> mmio
+mmio --> ram
+ram --> model
+@enduml

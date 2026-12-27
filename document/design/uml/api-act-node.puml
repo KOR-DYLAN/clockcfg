@@ -1,0 +1,37 @@
+@startuml api-act-node
+!include style.iuml
+start
+if (num_parents == 0 ?) then (예)
+  if (caps & RATE ?) then (예)
+    :External Clock\nset_rate()로 주파수를 알려 줌;
+  else (아니요)
+    :Fixed Source;
+  endif
+  if (caps & ENABLE ?) then (예)
+    :끌 수 있는 Oscillator\nset_enable();
+  endif
+  stop
+endif
+if (caps & RATE ?) then (예)
+  :PLL\nset_rate() 또는 set_params();
+  if (caps & ENABLE ?) then (예)
+    :set_enable();
+  else (아니요)
+    :항상 켜져 있음;
+  endif
+  stop
+endif
+partition "일반 Clock" $ACC {
+  if (caps & PARENT ?) then (예)
+    :입력 선택\nset_parent(), mux_set_value();
+  endif
+  if (caps & DIV ?) then (예)
+    :Divide: 값 + 1 로 나눔\ndiv_set_value();
+  endif
+  if (caps & ENABLE ?) then (예)
+    :Gate\nset_enable();
+  endif
+}
+:출력;
+stop
+@enduml

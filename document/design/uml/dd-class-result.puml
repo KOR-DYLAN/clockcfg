@@ -1,0 +1,85 @@
+@startuml dd-class-result
+!include style.iuml
+class EvalResult {
+  freq : Record<id, Hz>
+  freq_hw : Record<id, Hz> [0..1]
+  engine : "model" | "driver"
+  driver_warning : string [0..1]
+  fatal : string [0..1]
+  choices : Record<id, Value[]>
+  flash_ws : number [0..1]
+}
+class Issue {
+  id : string
+  msg : string
+  suggest : number [0..1]
+}
+class RegisterView {
+  id : string
+  address : string
+  value : number
+}
+class FieldView {
+  name : string
+  node : string
+  kind : "map" | "direct"
+  raw : number
+  ok : boolean
+}
+class PllInfo {
+  formula : string [0..1]
+  spread : PllSpread [0..1]
+}
+class PllField {
+  name : string
+  group : "ratio" | "spread"
+  value, min, max : number
+}
+class SolveResult {
+  exact : boolean
+  tolerance : number | null
+  truncated : boolean
+}
+class Solution {
+  state : State
+  freq : Record<id, Hz>
+  affected : string [0..*]
+  error : number
+}
+class Change {
+  id : string
+  from : Value | null
+  to : Value
+}
+class RateResult {
+  ok : boolean
+  rate : number
+  via : string [0..1]
+  runs : boolean [0..1]
+  affected : string [0..*]
+  suggest : number [0..1]
+  errors : Issue [0..*]
+}
+class RegisterSequence {
+  ok : boolean
+  clock : string [0..1]
+  paths : string [0..*]
+  notes : string [0..*]
+}
+class RegisterStep {
+  clock, block, register : string
+  address, offset, value : number
+  mask : number [0..1]
+  wait : number [0..1]
+  detail : string
+}
+EvalResult *-- "0..*  " Issue : errors, notes
+EvalResult *-- "0..*  " RegisterView
+RegisterView *-- "1..*  " FieldView
+EvalResult *-- "0..*  " PllInfo : pll
+PllInfo *-- "1..*  " PllField
+SolveResult *-- "0..*  " Solution
+Solution *-- "0..*  " Change
+RateResult *-- "0..*  " Change
+RegisterSequence *-- "0..*  " RegisterStep
+@enduml

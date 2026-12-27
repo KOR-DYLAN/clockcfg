@@ -1,0 +1,19 @@
+@startuml dd-state-engine
+!include style.iuml
+[*] --> 확인 : Request
+state "driver 확인" as 확인
+state "Library 여는 중" as 열기
+state "Built-in Model" as Model
+state "driver 사용" as Driver
+확인 --> Model : chip.driver 없음
+확인 --> 열기 : 처음 사용
+확인 --> Driver : 이미 연 Session 있음
+열기 --> Model : 파일 없음 / Addon 없음 /\nload 실패 / ABI 다름
+열기 --> Driver : 성공, init()
+Driver : 주파수, 한도, PLL, Register 순서,
+Driver : Memory Image 사용 가능
+Model : 주파수 계산과 Solve만 가능
+Model : 이유를 driver_warning으로 표시
+Model --> [*]
+Driver --> [*]
+@enduml

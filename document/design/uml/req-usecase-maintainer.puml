@@ -1,0 +1,20 @@
+@startuml req-usecase-maintainer
+!include style.iuml
+left to right direction
+actor "Chip 지원\n담당자" as maint
+actor "배포 담당자" as rel
+actor "clk_sim\nLibrary" as lib <<system>>
+rectangle clockcfg {
+  usecase "UC-14 Chip 정의 생성\n(chipgen)" as u14
+  usecase "UC-15 Preset 적용" as u15
+  usecase "UC-16 설치 파일 만들기\n(package)" as u16
+  usecase "UC-17 Addon Build\n(build:addon)" as u17
+}
+maint -- u14
+rel -- u16
+rel -- u17
+u14 ..> u15 : <<include>>
+u14 -- lib
+u15 -- lib
+u16 ..> u17 : 먼저 필요
+@enduml

@@ -1,0 +1,21 @@
+@startuml api-seq-registers
+!include style.iuml
+participant "호출하는 프로그램" as C $NAT
+participant "clk_sim_<chip>" as L $LIB
+== 쓰기 순서 ==
+C -> L : dump_node_regs(node, path, writes, capacity, &n)
+L --> C : 입력 쪽부터의 쓰기 목록
+loop 쓰기마다
+  C -> L : format_reg_detail(&writes[i], buf, size)
+  C -> L : get_settle_time(writes[i].node_id, &us)
+  C -> C : "[phys_addr] = value", us 대기
+end
+== Register Image ==
+loop block = 0 … (get_sfr_size가 실패할 때까지)
+  C -> L : get_sfr_block_info(block, &info)
+  C -> L : get_sfr_base(block, path, &base)
+  loop offset = 0, 4, … size-4
+    C -> L : read_sfr(block, offset, &value)
+  end
+end
+@enduml

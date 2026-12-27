@@ -38,7 +38,7 @@ clockcfg/
 ├── chips/
 │   ├── <칩>/        칩 정의: chipgen이 생성
 │   └── defaults/    칩별 프리셋: 직접 작성
-└── document/        guide/는 따라 하기, 나머지는 구현 설명
+└── document/        guide/는 따라 하기, design/은 UML 설계 문서, 나머지는 구현 설명
 ```
 
 만들어지는 것 (git 제외):

@@ -1,0 +1,29 @@
+@startuml arch-pipeline
+!include style.iuml
+|clock_simulator|
+start
+:Chip Driver 작성\ndrivers/, host/;
+:Regression Test\nmake test;
+:Library Build\nmake lib, build-lib.ps1;
+|clockcfg Repository|
+:prebuilt/lib/<OS>-<CPU>/에 복사;
+fork
+  :Chip 정의 생성\nnpm run chipgen;
+  :chips/<chip>/;
+fork again
+  :Addon Build\nnpm run build:addon;
+  :native/build-<OS>-<CPU>/;
+fork again
+  :TypeScript Compile\nnpm run build:ts;
+  :dist/;
+end fork
+:Test\nnpm test, npm run test:gui;
+|배포|
+:npm run package;
+if (대상 OS) then (Windows)
+  :.zip;
+else (Linux)
+  :.deb;
+endif
+stop
+@enduml

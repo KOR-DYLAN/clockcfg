@@ -1,0 +1,18 @@
+@startuml api-state
+!include style.iuml
+state "Unloaded" as Off
+state "Loaded" as Loaded
+state "사용 가능" as Ready {
+  state "Power-on 상태" as Por
+  state "설정됨" as Set
+  [*] --> Por
+  Por --> Set : set_*, write_sfr<U+00A0><U+00A0><U+00A0><U+00A0>
+  Set --> Set : set_*, write_sfr
+  Set --> Por : <U+00A0>reset()
+}
+[*] --> Off
+Off --> Loaded : LoadLibrary / dlopen    \nget_api()<U+00A0><U+00A0><U+00A0><U+00A0>
+Loaded --> Off : <U+00A0>abi_version이 다름 → 쓰지 않음
+Loaded --> Ready : init()
+Ready --> Ready : <U+00A0>init() — Register는 그대로
+@enduml

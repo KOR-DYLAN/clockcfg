@@ -1,0 +1,35 @@
+@startuml dd-seq-evaluate
+!include style.iuml
+participant "backend" as B $SVC
+participant "driver" as D $DOM
+participant "clock-model" as M $CORE
+participant "driver-apply" as A $ACC
+participant "driver-read" as R $ACC
+participant "DriverSession" as S $ACC
+B -> D : evaluateWithDriver(chip, session, state)
+D -> M : normalizeState()
+M --> D : 모든 Node의 값
+D -> S : has(hw) — 모르는 Node 검사
+alt Library에 없는 Node가 있음
+  D -> M : evaluateFromRates(빈 주파수, 오류)
+  D --> B : 오류만 있는 결과
+else
+  D -> S : exclusive()
+  activate S
+  D -> A : applyState(…, errors)
+  A -> S : reset, setRate, setParent,\nsetDiv, setEnable, setParams
+  D -> R : readBack()
+  R -> S : getSource, getDiv, getEnable, getRate
+  R --> D : 실제로 쓰인 설정
+  D -> R : readRates()
+  R -> S : getRate (모든 Node)
+  R --> D : 주파수 (꺼진 gate 뒤는 0 Hz)
+  D -> S : getPll() — PLL마다
+  D -> D : causes(): 원인 오류만 남김
+  D -> M : evaluateFromRates(주파수, 오류)
+  M --> D : 한도 검사, Register 값
+  D -> D : differences(): 설정과 실제의 차이 → notes
+  deactivate S
+  D --> B : EvalResult (engine = driver)
+end
+@enduml

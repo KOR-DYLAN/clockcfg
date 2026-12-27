@@ -1,0 +1,37 @@
+!pragma layout smetana
+skinparam defaultFontName "Malgun Gothic"
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam roundCorner 6
+skinparam ArrowColor #444444
+skinparam componentStyle uml2
+skinparam packageStyle folder
+skinparam backgroundColor white
+skinparam NoteBackgroundColor #FFFDE7
+skinparam NoteBorderColor #BBBBBB
+skinparam class {
+  BackgroundColor white
+  BorderColor #555555
+}
+skinparam sequence {
+  LifeLineBorderColor #888888
+  ParticipantBorderColor #555555
+}
+skinparam style strictuml
+skinparam classAttributeIconSize 0
+hide empty members
+' colours of the layers, the same in every diagram
+!$UI = "#DCEBFA"
+!$HOST = "#E6E0F5"
+!$SVC = "#D9F0E3"
+!$DOM = "#EAF5CF"
+!$ACC = "#FFF1CC"
+!$CORE = "#EEEEEE"
+!$NAT = "#FBE0CB"
+!$LIB = "#F8D6D6"
+' the text of a message hides the life lines behind it
+<style>
+sequenceDiagram {
+  arrow { BackGroundColor white }
+}
+</style>

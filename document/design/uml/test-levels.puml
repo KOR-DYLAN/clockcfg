@@ -1,0 +1,26 @@
+@startuml test-levels
+!include style.iuml
+top to bottom direction
+package "T3 GUI" $UI {
+  component "src/gui/*.test.ts" as gt
+  component "app.ts\n(Keyboard·Mouse 입력, 화면 읽기)" as drv
+}
+package "T2 Library Integration" $ACC {
+  component "driver, register-sequence,\nlayout-smoke, rate-formula" as it
+}
+package "T1 Unit" $DOM {
+  component "core, solver, loader, backend,\ncompare, memory-text …" as ut
+}
+package "Test 대상" $CORE {
+  component "Electron 앱 전체\n(src/lib, src/shared 포함)" as app
+  component "src/lib, src/shared" as lib
+  component "clk_sim Library  (설치된 모든 Chip)" as cs
+  artifact "예제 Chip\nsrc/test/fixtures/model-chip" as fx
+}
+gt --> drv
+drv --> app : Chromium Debugging Protocol
+it --> lib
+it --> cs
+ut --> lib
+ut --> fx
+@enduml

@@ -1,0 +1,31 @@
+@startuml dd-seq-edit
+!include style.iuml
+actor 사용자 as U
+participant "widgets" as W $UI
+participant "controller" as C $UI
+participant "history" as H $UI
+participant "store.app" as S $UI
+participant "projects" as P $UI
+participant "backend" as B $SVC
+U -> W : Divider Ratio 입력
+W -> C : commitValue(id, value)
+C -> S : app.state 교체
+C -> H : remember(이전 상태, id)
+note right of H : 같은 Node를 1초 안에\n이어서 바꾸면 한 단계로 묶음
+C -> C : Widget Sync, Highlight
+C -> C : evaluate() — 60 ms 대기
+C -> P : stateChanged()
+P -> P : 이름 옆 ● 표시\nAutosave 예약 (400 ms)
+...60 ms...
+C -> B : POST evaluate {chip, state}
+B --> C : EvalResult
+alt 가장 최근 Request의 Response
+  C -> S : app.result = result
+  C -> C : paint(): Diagram, 요약,\nDetail Panel, Tree
+  C --> U : 새 주파수와 오류
+else 더 새로운 Request가 있음
+  C -> C : 버린다
+end
+...400 ms...
+P -> B : PUT autosave/<chip>
+@enduml

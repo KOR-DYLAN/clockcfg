@@ -1,0 +1,20 @@
+@startuml api-seq-discover
+!include style.iuml
+participant "호출하는 프로그램" as C $NAT
+participant "clk_sim_<chip>" as L $LIB
+C -> L : get_num_nodes(&count)
+loop id = 0 … count-1
+  C -> L : get_node_info(id, &info)
+  L --> C : name, caps, block_id, num_parents, is_reserved
+  opt caps & PARENT
+    C -> L : get_possible_parents(id, ids, capacity, &n)
+  end
+  opt caps & RATE
+    C -> L : get_rate_range(id, &min, &max)
+    C -> L : get_num_params(id, &n)
+    loop index = 0 … n-1
+      C -> L : get_param_info(), get_param_range()
+    end
+  end
+end
+@enduml

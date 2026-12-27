@@ -1,0 +1,22 @@
+@startuml test-procedure
+!include style.iuml
+start
+:npm run build;
+:npm run lint;
+:npm test;
+if (fail 0 ?) then (아니요)
+  :Defect 기록 후 수정;
+  stop
+endif
+:npm run test:gui\n(Windows는 하나씩);
+if (fail 0 ?) then (아니요)
+  :임시 Directory의 PNG로 화면 확인;
+  stop
+endif
+if (배포할 것인가?) then (예)
+  :npm run package;
+  :CLOCKCFG_APP으로 Package에 GUI Test;
+endif
+:결과 기록;
+stop
+@enduml

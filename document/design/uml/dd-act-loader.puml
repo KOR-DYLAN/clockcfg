@@ -1,0 +1,31 @@
+@startuml dd-act-loader
+!include style.iuml
+start
+:ChipStore.get(name);
+if (안전한 이름이고 Directory가 있는가?) then (아니요)
+  :ChipNotFound → 404;
+  stop
+endif
+:YAML과 XML 파일의 이름, 수정 시각, 크기로 stamp 계산;
+if (Cache의 stamp와 같은가?) then (예)
+  :Cache한 Chip 반환;
+  stop
+endif
+partition "loadChip()" $ACC {
+  :chip.yaml 읽기 — 허용된 키만;
+  while (Sheet 파일이 남았는가?) is (예)
+    :YAML 읽기;
+    :Node에 sheet를 붙이고 합친다\nid 중복 검사;
+  endwhile (아니요)
+  :Register 검증 (Bit 폭, Pattern, Node 참조);
+  :Node 검증 (종류, 입력, 기본값);
+  :PLL, Group 검증;
+  :layout.xml 읽기 — 모든 Node의 좌표;
+}
+if (문제가 있는가?) then (예)
+  :파일 이름이 든 메시지 → 500;
+  stop
+endif
+:Cache에 넣고 반환;
+stop
+@enduml

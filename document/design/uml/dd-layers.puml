@@ -1,0 +1,57 @@
+@startuml dd-layers
+!include style.iuml
+top to bottom direction
+package "L0 Core" $CORE {
+  component "problems" as problems
+  component "clock-model" as clock_model
+}
+package "L2 Domain" $DOM {
+  component "change-order" as change_order
+  component "memory-image" as memory_image
+  component "driver" as driver
+  component "affected" as affected
+  component "register-sequence" as register_sequence
+  component "solver" as solver
+}
+package "L1 Access" $ACC {
+  component "        driver-read        " as driver_read
+  component "sim-defaults" as sim_defaults
+  component "driver-session" as driver_session
+  component "driver-apply" as driver_apply
+  component "layout-xml" as layout_xml
+  component "clk-sim" as clk_sim
+  component "chip-loader" as chip_loader
+}
+package "L3 Request Handler" $SVC {
+  component "backend" as backend
+}
+package "N1 Native" $NAT {
+  component "clk_sim_addon.node" as addon
+}
+solver --> affected
+driver_read --> driver_apply
+clk_sim --> addon
+backend --> register_sequence
+solver <-[#C62828]- driver_session : BadRequest
+driver --> solver
+addon -[hidden]-> clock_model
+affected -[hidden]-> driver_read
+memory_image --> driver_read
+register_sequence --> driver
+driver --> driver_read
+affected -[hidden]-> chip_loader
+memory_image --> solver
+chip_loader --> layout_xml
+backend --> chip_loader
+driver_session --> sim_defaults
+register_sequence --> change_order
+driver_apply --> driver_session
+sim_defaults --> clk_sim
+backend --> memory_image
+note bottom of clock_model
+  사용하는 Module:
+  backend, driver, driver-apply,
+  driver-session, memory-image, register-sequence,
+  solver
+end note
+@enduml

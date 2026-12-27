@@ -1,0 +1,30 @@
+@startuml dd-seq-memory-import
+!include style.iuml
+actor 사용자 as U
+participant "memory-dialog" as V $UI
+participant "memory-text" as T $CORE
+participant "memory-image" as I $DOM
+participant "apply / read" as A $ACC
+participant "DriverSession" as S $ACC
+U -> V : Dump 붙여넣기 또는 파일
+V -> T : 해석 (Log, Dump, Intel HEX, Binary)
+T --> V : [주소, 값] 목록과 읽지 못한 줄
+V -> I : POST memory-import {state, words, path}
+I -> S : memoryMap()
+opt path 없음
+  I -> I : guessPath(): 주소가 가장 많이\n맞는 Address Map
+end
+I -> I : Block 밖의 주소는 ignored로 셈
+I -> A : applyState(현재), readSettings() → before
+I -> A : applyState(현재)
+loop 읽은 Word마다
+  I -> S : writeRegister()\n(Index Register는 건너뜀)
+end
+I -> S : 주파수 읽기 → wanted
+I -> A : readSettings() → after
+I -> I : before와 after가 다른 설정만 반영
+I -> A : applyState(새 설정)
+I -> S : 주파수 읽기, wanted와 비교
+I --> V : 새 설정, 변경 목록, notes
+V --> U : 변경 내용 → 적용 또는 Compare
+@enduml

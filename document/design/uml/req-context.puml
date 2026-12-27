@@ -1,0 +1,23 @@
+@startuml req-context
+!include style.iuml
+left to right direction
+actor "Board·Firmware\n개발자" as user
+actor "Chip 지원\n담당자" as maint
+actor "배포 담당자" as rel
+rectangle "clockcfg" as sys $UI
+component "clk_sim Library\n(clock_simulator)" as lib $LIB
+artifact "Chip 정의\nchips/" as chips
+artifact "Project, Layout\nprojects/, layouts/" as data
+artifact "Register Dump\n(Text, HEX, Binary)" as dump
+artifact "Register 쓰기 Script\n(C, U-Boot, TRACE32 …)" as script
+artifact "설치 파일\n.zip, .deb" as pkg
+user --> sys : Clock 설정, 확인
+maint --> sys : chipgen
+rel --> sys : package
+sys --> lib : C ABI (clk_sim.h)
+sys --> chips
+sys --> data
+dump --> sys
+sys --> script
+sys --> pkg
+@enduml

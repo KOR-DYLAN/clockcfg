@@ -1,0 +1,32 @@
+@startuml dd-seq-sequence
+!include style.iuml
+actor 사용자 as U
+participant "sequence-dialog" as V $UI
+participant "register-sequence" as Q $DOM
+participant "driver-apply" as A $ACC
+participant "DriverSession" as S $ACC
+participant "register-format" as F $CORE
+U -> V : Register sequence…
+V -> Q : POST sequence → registerSequence()
+Q -> S : mmioPaths(), exclusive()
+Q -> S : sharedRegisters(), indexedRegisters()
+Q -> A : applyState(현재 설정)
+Q -> S : registerWrites(clock, path)
+S --> Q : Register 쓰기 목록
+opt 경로에 꺼진 gate가 있음
+  Q -> S : setEnable(gate, true)
+  Q -> S : registerWrites() 다시
+  Q -> Q : note 추가
+end
+loop 쓰기마다
+  Q -> S : settleTime(clock) → wait
+  opt 여러 Clock이 함께 쓰는 Register
+    Q -> S : 그 설정만 바꿔 보며 Bit 찾기
+    Q -> Q : mask = 자기 Bit
+  end
+end
+Q --> V : RegisterSequence
+V -> F : formatSequence(형식)
+F --> V : C, U-Boot, TRACE32, devmem …
+V --> U : 복사할 수 있는 Text
+@enduml

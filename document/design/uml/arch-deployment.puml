@@ -1,0 +1,27 @@
+@startuml arch-deployment
+!include style.iuml
+left to right direction
+node "사용자 PC (Windows 10+ / Linux, x64 또는 ARM64)" as pc {
+  node "Electron: Renderer Process (sandbox)" as rend $UI {
+    artifact "index.html\ndist/web/renderer/*.js" as web
+    artifact "preload.js" as pre
+  }
+  node "Electron: Main Process" as mainp $HOST {
+    artifact "dist/node/main/main.js" as mainjs
+    artifact "«worker Thread»\ndist/node/main/worker.js (backend)" as workerjs $SVC
+    artifact "clk_sim_addon.node" as addon $NAT
+    artifact "clk_sim_<chip>.dll\nlibclk_sim_<chip>.so" as lib $LIB
+  }
+  artifact "사용자 Data\nwindow.json" as win
+  artifact "설치 위치 (읽기 전용)\nchips/<chip>/*.yaml, layout.xml\nchips/defaults/<chip>/" as inst
+  artifact "사용자 Data\nprojects/*.json\nlayouts/*.layout.xml" as usr
+}
+web --> pre : contextBridge
+pre --> mainjs : IPC clk:request
+mainjs --> workerjs : postMessage
+win <-- mainjs
+workerjs --> addon : require
+addon --> lib : LoadLibrary / dlopen
+inst <-- workerjs
+usr <-- workerjs
+@enduml

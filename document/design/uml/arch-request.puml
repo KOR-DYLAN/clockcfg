@@ -1,0 +1,33 @@
+@startuml arch-request
+!include style.iuml
+participant "Renderer Module\n(Renderer Process)" as V $UI
+participant "api.ts" as A $UI
+participant "preload.ts" as R $HOST
+participant "main.ts\n(Main Process)" as M $HOST
+participant "worker.ts\n(worker Thread)" as W $HOST
+participant "backend.ts" as B $SVC
+participant "Domain Service" as S $DOM
+V -> A : api(route, method, body)
+A -> R : window.clk.request()
+R -> M : IPC clk:request
+alt 앱의 index.html이 아닌 곳에서 옴
+  M --> R : 403 forbidden
+else
+  M -> M : pending[id] = done
+  M -> W : postMessage {id, method, route, body}
+  W -> B : request(method, route, body)
+  B -> B : routes 표에서 Handler 찾기 (없으면 404)
+  B -> B : 본문 검사 (틀리면 400)
+  B -> S : 호출
+  S --> B : 결과 또는 Exception
+  B --> W : {status, body}
+  W -> M : postMessage {id, response}
+  M --> R : response
+end
+R --> A : {status, body}
+alt status >= 400
+  A --> V : throw ApiError
+else
+  A --> V : body
+end
+@enduml

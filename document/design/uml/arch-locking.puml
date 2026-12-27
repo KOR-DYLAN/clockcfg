@@ -1,0 +1,24 @@
+@startuml arch-locking
+!include style.iuml
+participant "Thread A\n(backend worker)" as W $SVC
+participant "Thread B\n(다른 backend)" as M $HOST
+participant "Addon\nProcess Global Lock" as A $NAT
+participant "Library\n호출별 Lock" as L $LIB
+W -> A : lock()
+A --> W : Lock 얻음
+group exclusive(): 구성부터 읽기까지 Atomic하게
+  M -> A : lock()
+  note right of M : 기다림
+  loop reset, set_*, get_*
+    W -> A : 함수 호출
+    A -> L : Function Table 호출
+    L -> L : clk_sim_lock()\nDriver 호출\nclk_sim_unlock()
+    L --> A : status
+    A --> W : [status, value]
+  end
+end
+W -> A : unlock()
+A --> M : Lock 얻음
+M -> A : …
+M -> A : unlock()
+@enduml

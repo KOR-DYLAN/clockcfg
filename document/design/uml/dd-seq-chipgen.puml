@@ -1,0 +1,31 @@
+@startuml dd-seq-chipgen
+!include style.iuml
+actor "Chip 지원 담당자" as U
+participant "chipgen.ts" as G $SVC
+participant "ClkSimSession" as S $ACC
+participant "read-tree.ts" as R $DOM
+participant "sim-defaults.ts" as D $ACC
+participant "sheets.ts" as H $DOM
+participant "layout.ts" as L $DOM
+database "chips/<chip>/" as F
+U -> G : npm run chipgen -- <chip>
+G -> S : ClkSimStore.open()
+G -> R : readTree(sim)
+loop Node마다
+  R -> S : getNodeInfo, getRate, getParent …
+  R -> R : caps로 Node 종류 결정\n(sel, div, gate로 나누기)
+end
+R --> G : GenNode[]
+G -> H : markPorts()
+opt Preset이 있음
+  G -> D : applyChipPresetDefaults()
+  D -> S : Preset 적용 후 Read-back
+  D -> G : Node의 default 갱신
+end
+G -> H : makeSheets(): Block, 계열별로 나누기
+loop Sheet마다
+  G -> L : placeSheet(): 좌표
+end
+G -> F : 기존 Directory를 지우고\nYAML, chip.yaml, layout.xml 쓰기
+G --> U : Node 수와 Sheet 수
+@enduml

@@ -1,0 +1,64 @@
+@startuml dd-class-solver
+!include style.iuml
+class "solver.ts" as Solver <<module>> {
+  +solve(chip, request, verify, plls) : SolveResult
+  -parseRequest(chip, request) : Options
+  -compile(chip, state) : Model
+  -currentSettings(…)
+  -pllRates(…)
+}
+interface PllRates <<interface>> {
+  range(id) : {min, max}
+  round(id, hz) : number
+}
+class Options {
+  base : State
+  fixed : Set<id>
+  maxSolutions : number
+  maxError : number
+}
+class Model {
+  index : Map<id, number>
+  order : number[]
+}
+class CompiledNode {
+  id : string
+  type : NodeType
+  in, ins, factorFrom : index
+  min, max : number [0..1]
+  domain : number[]
+}
+class Target {
+  node : index
+  freq : number
+}
+class Search {
+  +best : Candidate[]
+  +truncated : boolean
+  -steps : number
+  -model : Model
+  -targets : Target [1..8]
+  +run(tolerance)
+  -decideMuxes()
+  -calc(i) : number
+  -withinLimit(i) : boolean
+}
+class Candidate {
+  selection, values : number[]
+  error : number
+  disturbed : number
+  changed : number
+  route : string [0..1]
+}
+class "affected.ts" as Affected <<module>>
+class "driver.ts" as Driver <<module>>
+Solver ..> Options
+Solver ..> PllRates : use
+Driver ..|> PllRates : pllRatesOf()
+Options *-- "1..8  " Target
+Options *-- "1  " Model
+Model *-- "1..*  " CompiledNode
+Solver ..> Search : 만듦
+Search *-- "0..*  " Candidate : best
+Solver ..> Affected
+@enduml

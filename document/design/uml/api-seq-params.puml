@@ -1,0 +1,24 @@
+@startuml api-seq-params
+!include style.iuml
+participant "호출하는 프로그램" as C $NAT
+participant "clk_sim_<chip>" as L $LIB
+C -> L : get_num_params(pll, &n)
+C -> L : get_params(pll, values, n)
+C -> C : 바꿀 값만 바꾼다
+C -> L : set_params(pll, values, n)
+alt 개수가 다름
+  L --> C : INVAL
+else Field 범위 밖
+  L --> C : RANGE
+else 조합이 불가능
+  L --> C : PLL 고유 Status Code
+else 성공
+  L --> C : OK
+  C -> L : get_rate(pll, &hz)
+end
+opt Spread Spectrum
+  C -> L : get_spread(pll, &on, &freq, &depth)
+  C -> L : set_spread(pll, freq, depth)
+  note right : 가장 가까운 값으로 쓰고\n켜짐/꺼짐은 그대로 둔다
+end
+@enduml
