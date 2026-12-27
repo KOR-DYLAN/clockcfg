@@ -14,7 +14,7 @@ clock_simulator ──빌드──► 라이브러리(.so/.dll) ──복사─�
                                              clockcfg/chips/<칩>/ ──► 화면
 ```
 
-칩마다 다른 것은 라이브러리와 `chips/`에만 있습니다. `src/`에는 칩 이름이 없습니다.
+칩마다 다른 것은 라이브러리와 `chips/`에만 있다. `src/`에는 칩 이름이 없다.
 
 ## clockcfg의 디렉터리
 
@@ -50,7 +50,7 @@ clockcfg/
 | `release/` | `npm run package` |
 | `projects/`, `layouts/` | 앱에서 저장 |
 
-`chips/`, `prebuilt/lib/`도 `.gitignore`에 있지만 지원 칩의 파일은 `git add -f`로 커밋되어 있습니다. 새 파일도 `-f`가 필요합니다.
+`chips/`, `prebuilt/lib/`도 `.gitignore`에 있지만 지원 칩의 파일은 `git add -f`로 커밋되어 있다. 새 파일도 `-f`가 필요하다.
 
 ## 어디를 고치나
 
@@ -70,5 +70,5 @@ clockcfg/
 ## 코드 스타일
 
 - 들여쓰기 space 4칸. `if`, `for`의 본문은 항상 중괄호. 한 줄에 문장 하나.
-- 커밋 전에 `npm run format`과 `npm run lint`. C는 `.clang-format`을 따릅니다.
-- 특정 칩에만 맞는 테스트는 `src/test/<이름>.local.test.ts`에 둡니다. 실행은 되지만 커밋되지 않습니다.
+- 커밋 전에 `npm run format`과 `npm run lint`. C는 `.clang-format`을 따른다.
+- 특정 칩에만 맞는 테스트는 `src/test/<이름>.local.test.ts`에 둔다. 실행은 되지만 커밋되지 않는다.

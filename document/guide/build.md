@@ -1,6 +1,6 @@
 # 빌드
 
-먼저 [환경을 구성](setup.md)합니다. 명령은 모두 저장소 루트에서 실행하고, OS와 관계없이 같습니다.
+먼저 [환경을 구성](setup.md)한다. 명령은 모두 저장소 루트에서 실행하고, OS와 관계없이 같다.
 
 ## 처음 한 번
 
@@ -11,7 +11,7 @@ npm test
 npm start
 ```
 
-`npm test`가 `fail 0`으로 끝나고 창이 뜨면 정상입니다.
+`npm test`가 `fail 0`으로 끝나고 창이 뜨면 정상이다.
 
 ## 고친 뒤 다시 빌드
 
@@ -25,7 +25,7 @@ npm start
 
 ## 다른 CPU용 애드온
 
-애드온은 clk_sim 라이브러리를 부르는 작은 C 모듈이고 OS와 CPU마다 따로 있습니다.
+애드온은 clk_sim 라이브러리를 부르는 작은 C 모듈이고 OS와 CPU마다 따로 있다.
 
 ```sh
 npm run build:addon                 # 이 PC용
@@ -35,11 +35,11 @@ npm run build:addon all             # 이 OS에서 만들 수 있는 것 모두
 npm run build:addon linux-arm64     # OS까지 지정 (Linux에서 교차 컴파일)
 ```
 
-결과는 `native/build-<OS>-<CPU>/Release/clk_sim_addon.node`입니다. 폴더가 나뉘어 있어 서로 덮어쓰지 않습니다.
+결과는 `native/build-<OS>-<CPU>/Release/clk_sim_addon.node`이다. 폴더가 나뉘어 있어 서로 덮어쓰지 않는다.
 
 ## Windows의 컴파일러 고르기
 
-자동으로 `msvc` → `clang-sdk` → `mingw` 순서로 찾습니다. 직접 고르려면 이름을 붙입니다.
+자동으로 `msvc` → `clang-sdk` → `mingw` 순서로 찾는다. 직접 고르려면 이름을 붙인다.
 
 ```powershell
 npm run build:addon clang-sdk
@@ -54,8 +54,8 @@ npm run test:gui     # 실제 앱을 띄워 화면 검사. Windows에서는 창�
 npm run lint         # 코드 스타일. 고치려면 npm run format
 ```
 
-- `chips/`와 라이브러리가 있는 모든 칩을 함께 검사합니다.
-- GUI 테스트가 `EBUSY`나 `EPERM`으로 실패하면 하나씩 실행합니다.
+- `chips/`와 라이브러리가 있는 모든 칩을 함께 검사한다.
+- GUI 테스트가 `EBUSY`나 `EPERM`으로 실패하면 하나씩 실행한다.
 
     ```sh
     npm run build:ts

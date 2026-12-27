@@ -1,6 +1,6 @@
 # 환경 구성
 
-소스에서 빌드하는 PC에 한 번만 하면 됩니다. 패키지를 받아 쓰기만 하는 PC에는 필요 없습니다.
+소스에서 빌드하는 PC에 한 번만 하면 된다. 패키지를 받아 쓰기만 하는 PC에는 필요 없다.
 
 | 공통 | 버전 |
 |---|---|
@@ -25,7 +25,7 @@ winget install OpenJS.NodeJS.LTS
 | **B** | Visual Studio (`msvc`) | 이미 쓰고 있거나, 배포할 패키지를 만들 때 |
 | **C** | MSYS2 (`mingw`) | Windows SDK도 설치하고 싶지 않을 때 |
 
-여러 개가 있으면 B → A → C 순서로 찾아 씁니다.
+여러 개가 있으면 B → A → C 순서로 찾아 쓴다.
 
 **A. LLVM + Windows SDK**
 
@@ -40,7 +40,7 @@ winget install Python.Python.3.13
 winget install Microsoft.VisualStudio.BuildTools
 ```
 
-Visual Studio Installer에서 다음을 고릅니다.
+Visual Studio Installer에서 다음을 고른다.
 
 - 워크로드: **C++를 사용한 데스크톱 개발**
 - ARM64용도 만들려면 개별 구성 요소: **MSVC ARM64 빌드 도구**
@@ -53,11 +53,11 @@ C:\msys64\usr\bin\pacman.exe -S mingw-w64-ucrt-x86_64-gcc        # x64용
 C:\msys64\usr\bin\pacman.exe -S mingw-w64-clang-aarch64-clang    # ARM64용
 ```
 
-`C:\msys64`가 아닌 곳에 설치했으면 환경 변수 `MSYS2_ROOT`에 그 경로를 넣습니다.
+`C:\msys64`가 아닌 곳에 설치했으면 환경 변수 `MSYS2_ROOT`에 그 경로를 넣는다.
 
 ### 3. 확인
 
-**터미널을 새로 열고** 실행합니다.
+**터미널을 새로 열고** 실행한다.
 
 ```powershell
 git --version
@@ -71,9 +71,9 @@ sudo apt install git build-essential python3
 node --version    # v22 이상이어야 함
 ```
 
-Node.js가 없거나 낮으면 [nodejs.org](https://nodejs.org/)의 안내대로 설치합니다. WSL에서는 WSLg가 있으면 창이 그대로 뜹니다.
+Node.js가 없거나 낮으면 [nodejs.org](https://nodejs.org/)의 안내대로 설치한다. WSL에서는 WSLg가 있으면 창이 그대로 뜬다.
 
-다른 CPU나 Windows용까지 만들 때만 추가합니다.
+다른 CPU나 Windows용까지 만들 때만 추가한다.
 
 | 만들 것 | 설치 |
 |---|---|
@@ -84,11 +84,11 @@ Node.js가 없거나 낮으면 [nodejs.org](https://nodejs.org/)의 안내대로
 
 ## macOS
 
-`xcode-select --install`. 빌드와 실행을 확인하지 않았고 패키지도 만들 수 없습니다.
+`xcode-select --install`. 빌드와 실행을 확인하지 않았고 패키지도 만들 수 없다.
 
 ## 칩 라이브러리를 직접 빌드할 때
 
-SAMA7G5와 STM32MP25의 라이브러리는 저장소에 들어 있습니다. 칩을 추가하거나 드라이버를 고칠 때만 [clock_simulator](https://github.com/KOR-DYLAN/clock_simulator)를 나란히 받고, 그 저장소의 `document/setup.md`를 따릅니다.
+SAMA7G5와 STM32MP25의 라이브러리는 저장소에 들어 있다. 칩을 추가하거나 드라이버를 고칠 때만 [clock_simulator](https://github.com/KOR-DYLAN/clock_simulator)를 나란히 받고, 그 저장소의 `document/setup.md`를 따른다.
 
 ```
 workspace/

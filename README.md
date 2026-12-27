@@ -1,15 +1,15 @@
 # clockcfg
 
-칩의 클럭 트리를 다이어그램으로 보면서 설정을 바꾸고, 각 클럭의 주파수와 오류를 바로 확인하는 데스크톱 앱입니다. STM32CubeMX의 **Clock Configuration** 화면과 같은 방식입니다.
+칩의 클럭 트리를 다이어그램으로 보면서 설정을 바꾸고, 각 클럭의 주파수와 오류를 바로 확인하는 데스크톱 앱이다. STM32CubeMX의 **Clock Configuration** 화면과 같은 방식이다.
 
-- **지원 칩**: SAMA7G5, STM32MP25. 코드를 고치지 않고 [추가](document/guide/new-chip.md)할 수 있습니다.
+- **지원 칩**: SAMA7G5, STM32MP25. 코드를 고치지 않고 [추가](document/guide/new-chip.md)할 수 있다.
 - **지원 OS**: Windows 10 이상, Linux (x64, ARM64)
 
 ## 빠른 시작
 
-**쓰기만 할 때**: 받은 패키지를 설치합니다. → [실행 가이드](document/guide/run.md#패키지로-실행)
+**쓰기만 할 때**: 받은 패키지를 설치한다. → [실행 가이드](document/guide/run.md#패키지로-실행)
 
-**소스에서 실행할 때**: [환경을 구성](document/guide/setup.md)한 뒤 아래를 그대로 실행합니다.
+**소스에서 실행할 때**: [환경을 구성](document/guide/setup.md)한 뒤 아래를 그대로 실행한다.
 
 ```sh
 git clone https://github.com/KOR-DYLAN/clockcfg.git
@@ -55,9 +55,9 @@ npm start
 | Test Case와 Traceability Matrix | [기능 테스트 명세서](document/design/functional-test.md) |
 | `clk_sim.h`의 함수와 규칙 | [clk_sim API 명세서](document/design/clk-sim-api.md) |
 
-표기와 Diagram을 고치는 방법은 [설계 문서 안내](document/design/README.md)에 있습니다.
+표기와 Diagram을 고치는 방법은 [설계 문서 안내](document/design/README.md)에 있다.
 
-바뀐 점은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.
+바뀐 점은 [CHANGELOG.md](CHANGELOG.md)에 있다.
 
 ## 자주 쓰는 명령
 
