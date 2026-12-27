@@ -44,7 +44,7 @@ STM32CubeMX의 **Clock Configuration** 화면과 같은 방식으로, 칩의 클
 | C 컴파일러 | C99 (GCC, Clang, MSVC 2019+) |
 | Python 3, make | 애드온 빌드(node-gyp)에 필요. Windows는 Visual Studio C++ 빌드 도구 |
 
-clk_sim 라이브러리는 빌드하지 않습니다. 시뮬레이터의 빌드 결과를 `prebuilt/`에 복사해 둡니다. 라이브러리는 플랫폼별로 `prebuilt/lib/<platform>-<arch>/`에 둡니다. 라이브러리 파일은 저장소에 들어 있지 않습니다. 넣는 방법은 [driver-api.md](document/driver-api.md)를 참고하세요.
+clk_sim 라이브러리는 빌드하지 않습니다. 시뮬레이터의 빌드 결과를 `prebuilt/`에 복사해 둡니다. 라이브러리는 플랫폼별로 `prebuilt/lib/<platform>-<arch>/`에 둡니다. Windows용(`win32-x64`, `win32-arm64`)은 저장소에 들어 있고, 다른 플랫폼용은 직접 넣어야 합니다. 넣는 방법은 [driver-api.md](document/driver-api.md)를 참고하세요.
 
 ## 빌드와 실행
 
